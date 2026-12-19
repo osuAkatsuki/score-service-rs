@@ -57,7 +57,7 @@ pub async fn fetch_one_and_auth(
     if !verify_password(password, &user.password_md5).await? {
         return Err(AppError::UsersInvalidCredentials);
     }
-    wrong_passwords::attempt_succeeded(ctx, &attempt).await?;
+    attempt.undo(ctx).await?;
 
     let user = User::from(user);
     // This check is exclusive to score-service, because none of the osu_web controllers
