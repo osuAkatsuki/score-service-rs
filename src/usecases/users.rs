@@ -53,8 +53,12 @@ pub async fn fetch_one_and_auth(
     let attempt =
         wrong_passwords::begin_attempt(ctx, ip_addr, user_id, &username_safe, password).await?;
 
-    let user = user.ok_or(AppError::UsersNotFound)?;
+    let Some(user) = user else {
+        attempt.log_failure();
+        return Err(AppError::UsersNotFound);
+    };
     if !verify_password(password, &user.password_md5).await? {
+        attempt.log_failure();
         return Err(AppError::UsersInvalidCredentials);
     }
     attempt.undo(ctx).await?;
