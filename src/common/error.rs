@@ -27,6 +27,7 @@ pub enum AppError {
 
     UsersNotFound,
     UsersInvalidCredentials,
+    UsersTooManyWrongPasswords,
 }
 
 #[cold]
@@ -73,6 +74,7 @@ impl AppError {
 
             AppError::UsersNotFound => "users.not_found",
             AppError::UsersInvalidCredentials => "users.invalid_credentials",
+            AppError::UsersTooManyWrongPasswords => "users.too_many_wrong_passwords",
         }
     }
 
@@ -96,6 +98,7 @@ impl AppError {
 
             AppError::UsersNotFound => "User not found.",
             AppError::UsersInvalidCredentials => "Invalid credentials.",
+            AppError::UsersTooManyWrongPasswords => "There were too many wrong passwords.",
         }
     }
 
@@ -110,7 +113,9 @@ impl AppError {
             }
 
             AppError::ScreenshotsNotAllowed => StatusCode::FORBIDDEN,
-            AppError::ScreenshotsTooManyRequests => StatusCode::TOO_MANY_REQUESTS,
+            AppError::ScreenshotsTooManyRequests | AppError::UsersTooManyWrongPasswords => {
+                StatusCode::TOO_MANY_REQUESTS
+            }
 
             AppError::BeatmapsNotFound
             | AppError::ScoresNotFound

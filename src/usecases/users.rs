@@ -5,6 +5,7 @@ use crate::common::website;
 use crate::entities::mode::ModdedGamemode;
 use crate::models::users::User;
 use crate::repositories::{stats, users};
+use crate::usecases::wrong_passwords;
 use std::collections::HashSet;
 use tracing::{error, info};
 
@@ -42,14 +43,21 @@ pub async fn fetch_one_and_auth(
 ) -> ServiceResult<User> {
     let username_safe = make_safe_username(username);
     let user = match users::fetch_one_by_username_safe(ctx, &username_safe).await {
-        Ok(user) => user,
-        Err(sqlx::Error::RowNotFound) => return Err(AppError::UsersNotFound),
+        Ok(user) => Some(user),
+        Err(sqlx::Error::RowNotFound) => None,
         Err(e) => return unexpected(e),
     };
 
+    let ip_addr = ctx.request_ip.ip_addr;
+    let user_id = user.as_ref().map(|user| user.id);
+    let attempt =
+        wrong_passwords::begin_attempt(ctx, ip_addr, user_id, &username_safe, password).await?;
+
+    let user = user.ok_or(AppError::UsersNotFound)?;
     if !verify_password(password, &user.password_md5).await? {
         return Err(AppError::UsersInvalidCredentials);
     }
+    wrong_passwords::attempt_succeeded(ctx, &attempt).await?;
 
     let user = User::from(user);
     // This check is exclusive to score-service, because none of the osu_web controllers

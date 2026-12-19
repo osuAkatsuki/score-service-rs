@@ -11,3 +11,4 @@ pub mod screenshots;
 pub mod seasonal_backgrounds;
 pub mod stats;
 pub mod users;
+pub mod wrong_passwords;

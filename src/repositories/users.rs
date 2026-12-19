@@ -196,6 +196,14 @@ pub async fn handle_pending_username_change(
     Ok(())
 }
 
+/// The addresses the user has logged in from.
+pub async fn fetch_ip_addresses(ctx: &RequestContext, user_id: i64) -> sqlx::Result<Vec<String>> {
+    sqlx::query_scalar("SELECT ip FROM ip_user WHERE userid = ?")
+        .bind(user_id)
+        .fetch_all(&ctx.db)
+        .await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
