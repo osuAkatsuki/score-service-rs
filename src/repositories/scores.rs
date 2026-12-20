@@ -334,24 +334,30 @@ pub async fn set_to_completed(
     Ok(())
 }
 
+/// Counts the user's best scores on ranked beatmaps, but stops counting at `limit`,
+/// so a user with more than `limit` of them gets `limit`.
 pub async fn fetch_user_ranked_scores_count(
     ctx: &RequestContext,
     user_id: i64,
     mode: ModdedGamemode,
+    limit: i64,
 ) -> sqlx::Result<i64> {
     let query = format!(
         r#"
-        SELECT COUNT(*) FROM {} s
-        JOIN beatmaps b USING(beatmap_md5)
-        WHERE b.ranked IN (2, 3) AND s.completed = 3
-        AND s.play_mode = ? AND s.userid = ?
-        LIMIT 1000"#,
+        SELECT COUNT(*) FROM (
+            SELECT 1 FROM {} s
+            JOIN beatmaps b USING(beatmap_md5)
+            WHERE b.ranked IN (2, 3) AND s.completed = 3
+            AND s.play_mode = ? AND s.userid = ?
+            LIMIT ?
+        ) ranked"#,
         mode.scores_table()
     );
 
     sqlx::query_scalar(&query)
         .bind(mode.as_gamemode() as u8)
         .bind(user_id)
+        .bind(limit)
         .fetch_one(&ctx.db)
         .await
 }

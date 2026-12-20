@@ -94,13 +94,24 @@ fn weigh_top_plays(top_plays: &[(f64, f64)]) -> (f64, f64) {
     (weighted_pp, weighted_acc / total_weight)
 }
 
+/// Bonus pp grows by less than 0.0001 in total past this many ranked scores
+/// (416.6667 * 0.995^3500 is about 0.00001), so counting further only makes
+/// the count slower for players with very many scores.
+const BONUS_PP_RANKED_SCORES_LIMIT: i64 = 3500;
+
 pub async fn calculate_bonus_pp(
     ctx: &RequestContext,
     user_id: i64,
     mode: ModdedGamemode,
 ) -> ServiceResult<f64> {
-    let ranked_scores_count = scores::fetch_user_ranked_scores_count(ctx, user_id, mode).await?;
-    Ok(416.6667 * (1.0 - 0.995f64.powi(ranked_scores_count as _)))
+    let ranked_scores_count =
+        scores::fetch_user_ranked_scores_count(ctx, user_id, mode, BONUS_PP_RANKED_SCORES_LIMIT)
+            .await?;
+    Ok(bonus_pp(ranked_scores_count))
+}
+
+fn bonus_pp(ranked_scores_count: i64) -> f64 {
+    416.6667 * (1.0 - 0.995f64.powi(ranked_scores_count as _))
 }
 
 #[cfg(test)]
@@ -120,5 +131,11 @@ mod tests {
         assert!((pp - (300.0 + 190.0 + 90.25)).abs() < 1e-9);
         // (100 + 85.5 + 72.2) / (1 + 0.95 + 0.9025)
         assert!((accuracy - 90.341805).abs() < 1e-5);
+    }
+
+    #[test]
+    fn counting_ranked_scores_up_to_the_limit_gives_all_of_the_bonus_pp() {
+        let bonus_pp_at_limit = bonus_pp(BONUS_PP_RANKED_SCORES_LIMIT);
+        assert!((bonus_pp(159_000) - bonus_pp_at_limit).abs() < 1e-4);
     }
 }
