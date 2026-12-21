@@ -128,45 +128,9 @@ fn refusal_message(dan: &Dan, flaw: DanAttemptFlaw) -> String {
     }
 }
 
-impl Dan {
-    /// Such as "4K LN 7th Dan" and "7K Gamma Dan"
-    pub fn full_name(&self) -> String {
-        let ladder = self.ladder.replace('_', " ").to_uppercase();
-        let name = self.name.trim_end_matches(" Dan");
-        format!("{ladder} {name} Dan")
-    }
-
-    /// Dans aren't medals, but the game can show them like one.
-    pub fn osu_format(&self) -> String {
-        let icon_file = format!("dan-{}-{}", self.ladder.replace('_', "-"), self.level);
-        let name = self.full_name();
-        format!("{icon_file}+{name}+Passed the course without pausing")
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn dan(ladder: &str, level: u8, name: &str) -> Dan {
-        Dan {
-            id: 1,
-            ladder: ladder.to_owned(),
-            level,
-            name: name.to_owned(),
-            min_accuracy: 96,
-        }
-    }
-
-    #[test]
-    fn the_game_shows_a_dan_like_a_medal() {
-        assert_eq!(
-            dan("4k_ln", 7, "7th Dan").osu_format(),
-            "dan-4k-ln-7+4K LN 7th Dan+Passed the course without pausing"
-        );
-        assert_eq!(dan("7k", 12, "Gamma").full_name(), "7K Gamma Dan");
-        assert_eq!(dan("4k", 1, "Intro 1").full_name(), "4K Intro 1 Dan");
-    }
 
     #[test]
     fn unknown_flaws_dont_count_as_clean() {
