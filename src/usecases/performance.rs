@@ -32,6 +32,7 @@ pub async fn calculate_for_beatmap(
         max_combo,
         accuracy,
         miss_count: 0,
+        hits: None,
     };
 
     let (pp, stars) = match accuracy {

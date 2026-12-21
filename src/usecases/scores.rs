@@ -1,4 +1,4 @@
-use crate::adapters::performance_service::PerformanceRequest;
+use crate::adapters::performance_service::{PerformanceRequest, SubmittedHits};
 use crate::adapters::{bancho_service, discord, performance_service};
 use crate::api::context::RequestContext;
 use crate::common::error::{AppError, ServiceResult};
@@ -18,7 +18,8 @@ use crate::models::osu::leaderboards::{
     FetchLeaderboardArgs, LeaderboardType, UserLeaderboardScoresView, UserLeaderboardView,
 };
 use crate::models::osu::score_submission::{
-    ScoreFlags, ScoreSubmissionError, ScoreSubmissionResult, SubmissionCharts, SubmitScoreArgs,
+    ScoreFlags, ScoreStatistics, ScoreSubmissionError, ScoreSubmissionResult, SubmissionCharts,
+    SubmitScoreArgs,
 };
 use crate::repositories::{match_game_scores, scores};
 use crate::settings::AppSettings;
@@ -414,15 +415,12 @@ pub async fn submit(
         update_stats.update_max_combo(args.score.stats.max_combo);
     }
 
-    let performance = performance_service::calculate(PerformanceRequest {
-        beatmap_id: beatmap.beatmap_id,
-        beatmap_md5: &beatmap.beatmap_md5,
-        mode: args.score.stats.mode as _,
-        mods: sanitized_mods.bits(),
-        max_combo: args.score.stats.max_combo as _,
-        accuracy: args.score.stats.accuracy.as_percent(args.score.stats.mode),
-        miss_count: args.score.stats.accuracy.count_miss as _,
-    })
+    let performance = performance_service::calculate(performance_request(
+        beatmap.beatmap_id,
+        &beatmap.beatmap_md5,
+        &args.score.stats,
+        sanitized_mods,
+    ))
     .await;
 
     // Skip stats calculation if performance calc fails.
@@ -786,4 +784,63 @@ async fn unlock_achievements(
     });
 
     Ok(new_achievements)
+}
+
+/// A submitted play as performance-service takes it: its accuracy, and its own hit counts and
+/// total score. Each calculator there uses the ones it needs.
+fn performance_request<'a>(
+    beatmap_id: i32,
+    beatmap_md5: &'a str,
+    stats: &ScoreStatistics,
+    mods: Mods,
+) -> PerformanceRequest<'a> {
+    let hits = stats.accuracy;
+    PerformanceRequest {
+        beatmap_id,
+        beatmap_md5,
+        mode: stats.mode as _,
+        mods: mods.bits(),
+        max_combo: stats.max_combo as _,
+        accuracy: hits.as_percent(stats.mode),
+        miss_count: hits.count_miss as _,
+        hits: Some(SubmittedHits {
+            count_300: hits.count_300.into(),
+            count_100: hits.count_100.into(),
+            count_50: hits.count_50.into(),
+            count_geki: hits.count_geki.into(),
+            count_katu: hits.count_katu.into(),
+            total_score: stats.score,
+        }),
+    }
+}
+
+#[cfg(test)]
+mod performance_request_tests {
+    use super::performance_request;
+    use crate::models::osu::score_submission::ScoreStatistics;
+    use std::str::FromStr;
+
+    #[test]
+    fn submitted_plays_send_their_hit_counts_and_total_score() {
+        let stats = ScoreStatistics::from_str(
+            "300:10:5:20:3:1:1234567:512:True:A:72:True:0:231114221320:20231111",
+        )
+        .unwrap();
+
+        let request =
+            serde_json::to_value(performance_request(75, "md5", &stats, stats.mods)).unwrap();
+
+        for (field, value) in [
+            ("count_300", 300),
+            ("count_100", 10),
+            ("count_50", 5),
+            ("count_geki", 20),
+            ("count_katu", 3),
+            ("miss_count", 1),
+            ("total_score", 1_234_567),
+        ] {
+            assert_eq!(request[field], value, "{field}");
+        }
+        assert!(request["accuracy"].is_number());
+    }
 }

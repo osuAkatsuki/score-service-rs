@@ -20,6 +20,20 @@ pub struct PerformanceRequest<'a> {
     pub max_combo: i32,
     pub accuracy: f32,
     pub miss_count: i32,
+    /// Present for a submitted play, absent for a play imagined at some accuracy
+    #[serde(flatten)]
+    pub hits: Option<SubmittedHits>,
+}
+
+/// A submitted play's own hit counts and osu!stable total score
+#[derive(Serialize)]
+pub struct SubmittedHits {
+    pub count_300: i32,
+    pub count_100: i32,
+    pub count_50: i32,
+    pub count_geki: i32,
+    pub count_katu: i32,
+    pub total_score: i32,
 }
 
 #[derive(Deserialize, Copy, Clone)]
@@ -52,4 +66,57 @@ pub async fn calculate_many(
 pub async fn calculate(args: PerformanceRequest<'_>) -> ServiceResult<PerformanceResult> {
     let results = calculate_many(&[args]).await?;
     Ok(results[0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PerformanceRequest, SubmittedHits};
+    use serde_json::json;
+
+    fn request(hits: Option<SubmittedHits>) -> serde_json::Value {
+        serde_json::to_value(PerformanceRequest {
+            beatmap_id: 1,
+            beatmap_md5: "md5",
+            mode: 3,
+            mods: 1 << 15,
+            max_combo: 500,
+            accuracy: 98.5,
+            miss_count: 2,
+            hits,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn submitted_play_sends_its_accuracy_hit_counts_and_total_score() {
+        let hits = SubmittedHits {
+            count_300: 400,
+            count_100: 20,
+            count_50: 3,
+            count_geki: 350,
+            count_katu: 15,
+            total_score: 1_234_567,
+        };
+
+        assert_eq!(
+            request(Some(hits)),
+            json!({
+                "beatmap_id": 1, "beatmap_md5": "md5", "mode": 3, "mods": 32768, "max_combo": 500,
+                "accuracy": 98.5, "miss_count": 2,
+                "count_300": 400, "count_100": 20, "count_50": 3, "count_geki": 350, "count_katu": 15,
+                "total_score": 1_234_567,
+            })
+        );
+    }
+
+    #[test]
+    fn imagined_play_sends_only_its_accuracy() {
+        assert_eq!(
+            request(None),
+            json!({
+                "beatmap_id": 1, "beatmap_md5": "md5", "mode": 3, "mods": 32768, "max_combo": 500,
+                "accuracy": 98.5, "miss_count": 2,
+            })
+        );
+    }
 }
