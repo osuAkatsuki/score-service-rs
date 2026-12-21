@@ -18,8 +18,26 @@ pub struct PerformanceRequest<'a> {
     pub mode: i32,
     pub mods: u32,
     pub max_combo: i32,
-    pub accuracy: f32,
+    #[serde(flatten)]
+    pub play: Play,
     pub miss_count: i32,
+}
+
+/// What the performance is calculated from.
+#[derive(Serialize)]
+#[serde(untagged)]
+pub enum Play {
+    /// A play with this accuracy, in percent. Its hit counts are estimated from it.
+    WithAccuracy { accuracy: f32 },
+    /// A submitted play: its own hit counts and osu!stable total score.
+    Submitted {
+        count_300: i32,
+        count_100: i32,
+        count_50: i32,
+        count_geki: i32,
+        count_katu: i32,
+        total_score: i32,
+    },
 }
 
 #[derive(Deserialize, Copy, Clone)]
@@ -52,4 +70,55 @@ pub async fn calculate_many(
 pub async fn calculate(args: PerformanceRequest<'_>) -> ServiceResult<PerformanceResult> {
     let results = calculate_many(&[args]).await?;
     Ok(results[0])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{PerformanceRequest, Play};
+    use serde_json::json;
+
+    fn request(play: Play) -> serde_json::Value {
+        serde_json::to_value(PerformanceRequest {
+            beatmap_id: 1,
+            beatmap_md5: "md5",
+            mode: 3,
+            mods: 1 << 15,
+            max_combo: 500,
+            play,
+            miss_count: 2,
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn submitted_play_sends_its_hit_counts_and_total_score() {
+        let play = Play::Submitted {
+            count_300: 400,
+            count_100: 20,
+            count_50: 3,
+            count_geki: 350,
+            count_katu: 15,
+            total_score: 1_234_567,
+        };
+
+        assert_eq!(
+            request(play),
+            json!({
+                "beatmap_id": 1, "beatmap_md5": "md5", "mode": 3, "mods": 32768, "max_combo": 500,
+                "count_300": 400, "count_100": 20, "count_50": 3, "count_geki": 350, "count_katu": 15,
+                "total_score": 1_234_567, "miss_count": 2,
+            })
+        );
+    }
+
+    #[test]
+    fn play_with_accuracy_sends_only_the_accuracy() {
+        assert_eq!(
+            request(Play::WithAccuracy { accuracy: 98.5 }),
+            json!({
+                "beatmap_id": 1, "beatmap_md5": "md5", "mode": 3, "mods": 32768, "max_combo": 500,
+                "accuracy": 98.5, "miss_count": 2,
+            })
+        );
+    }
 }

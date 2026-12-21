@@ -1,4 +1,4 @@
-use crate::adapters::performance_service::PerformanceRequest;
+use crate::adapters::performance_service::{PerformanceRequest, Play};
 use crate::adapters::{bancho_service, discord, performance_service};
 use crate::api::context::RequestContext;
 use crate::common::error::{AppError, ServiceResult};
@@ -414,14 +414,31 @@ pub async fn submit(
         update_stats.update_max_combo(args.score.stats.max_combo);
     }
 
+    let hits = args.score.stats.accuracy;
+    // Vanilla pp is osu!'s, which takes the play's own hit counts. Relax and autopilot pp keep
+    // being calculated from accuracy.
+    let play = if modded_gamemode.mode_mod() == GamemodeMod::Vanilla {
+        Play::Submitted {
+            count_300: hits.count_300.into(),
+            count_100: hits.count_100.into(),
+            count_50: hits.count_50.into(),
+            count_geki: hits.count_geki.into(),
+            count_katu: hits.count_katu.into(),
+            total_score: args.score.stats.score,
+        }
+    } else {
+        Play::WithAccuracy {
+            accuracy: hits.as_percent(args.score.stats.mode),
+        }
+    };
     let performance = performance_service::calculate(PerformanceRequest {
         beatmap_id: beatmap.beatmap_id,
         beatmap_md5: &beatmap.beatmap_md5,
         mode: args.score.stats.mode as _,
         mods: sanitized_mods.bits(),
         max_combo: args.score.stats.max_combo as _,
-        accuracy: args.score.stats.accuracy.as_percent(args.score.stats.mode),
-        miss_count: args.score.stats.accuracy.count_miss as _,
+        play,
+        miss_count: hits.count_miss as _,
     })
     .await;
 
