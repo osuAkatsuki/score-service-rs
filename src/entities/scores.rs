@@ -96,6 +96,9 @@ pub enum LeaderboardFilter<'a> {
 }
 
 impl LeaderboardFilter<'_> {
+    /// The condition scores have to meet for this filter, inside the leaderboard ranking.
+    /// Ranking reads only the scores tables' leaderboard index, so `s.` columns used here have to
+    /// be in it; see `leaderboard_query`.
     pub fn query_part(&self) -> String {
         match self {
             LeaderboardFilter::None => String::new(),

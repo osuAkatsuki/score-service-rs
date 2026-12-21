@@ -76,9 +76,10 @@ pub async fn create(ctx: &RequestContext, args: CreateScoreArgs<'_>) -> sqlx::Re
 /// `user_bests` numbers the matching scores of every user starting with their best one,
 /// `leaderboard` ranks those best scores against each other.
 /// Restricted users only ever show up on their own leaderboards.
-/// Ranking reads only columns of the scores table's leaderboard index, so it never reads whole
-/// score rows, which are mostly on disk; `leaderboard_scores_select` reads those for the
-/// entries a query returns.
+/// Ranking reads only columns of each scores table's `<table>_idx_leaderboard` index
+/// (beatmap_md5, play_mode, completed, userid, mods, pp, score, time; mysql-database 0050-0052),
+/// so it never reads whole score rows, which are mostly on disk. A score column used here
+/// outside that index makes MySQL read the row of every score on the beatmap again.
 fn leaderboard_query(
     mode: ModdedGamemode,
     display_pp_as_score: bool,
@@ -112,22 +113,28 @@ fn leaderboard_query(
     )
 }
 
-/// Selects the whole scores of the `leaderboard` entries that `entries` picks, best first.
-/// `entries` selects `score_id` and `score_rank` from `leaderboard`.
-fn leaderboard_scores_select(mode: ModdedGamemode, entries: &str) -> String {
-    format!(
+/// Builds a query for whole leaderboard scores, best first, of the leaderboard entries that
+/// `entries_clause` picks: only those scores' rows are read.
+fn leaderboard_scores_query(
+    mode: ModdedGamemode,
+    display_pp_as_score: bool,
+    filter: &LeaderboardFilter<'_>,
+    entries_clause: &str,
+) -> String {
+    let select = format!(
         r#"SELECT entries.score_rank AS score_rank, users.username AS username, c.tag AS clan_tag,
         s.id AS score_id, s.userid AS user_id, s.score AS score, s.max_combo AS max_combo,
         s.full_combo AS full_combo, s.mods AS mods, s.`300_count` AS `300_count`,
         s.`100_count` AS `100_count`, s.`50_count` AS `50_count`, s.gekis_count AS gekis_count,
         s.katus_count AS katus_count, s.misses_count AS misses_count, s.time AS time, s.pp AS pp
-        FROM ({entries}) entries
+        FROM (SELECT score_id, score_rank FROM leaderboard {entries_clause}) entries
         INNER JOIN {} s ON s.id = entries.score_id
         INNER JOIN users ON users.id = s.userid
         LEFT JOIN clans c ON c.id = users.clan_id
         ORDER BY entries.score_rank"#,
         mode.scores_table(),
-    )
+    );
+    leaderboard_query(mode, display_pp_as_score, filter, &select)
 }
 
 fn leaderboard_arguments(
@@ -169,14 +176,11 @@ pub async fn fetch_leaderboard_view(
     filter: &LeaderboardFilter<'_>,
     leaderboard_size: i32,
 ) -> sqlx::Result<Vec<LeaderboardScore>> {
-    let query = leaderboard_query(
+    let query = leaderboard_scores_query(
         mode,
         display_pp_as_score,
         filter,
-        &leaderboard_scores_select(
-            mode,
-            "SELECT score_id, score_rank FROM leaderboard ORDER BY score_rank LIMIT ?",
-        ),
+        "ORDER BY score_rank LIMIT ?",
     );
     let mut args = leaderboard_arguments(user_id, beatmap_md5, mode, filter)?;
     args.add(leaderboard_size).map_err(sqlx::Error::Encode)?;
@@ -192,15 +196,7 @@ pub async fn fetch_leaderboard_personal_best(
     display_pp_as_score: bool,
     filter: &LeaderboardFilter<'_>,
 ) -> sqlx::Result<Option<LeaderboardScore>> {
-    let query = leaderboard_query(
-        mode,
-        display_pp_as_score,
-        filter,
-        &leaderboard_scores_select(
-            mode,
-            "SELECT score_id, score_rank FROM leaderboard WHERE user_id = ?",
-        ),
-    );
+    let query = leaderboard_scores_query(mode, display_pp_as_score, filter, "WHERE user_id = ?");
     let mut args = leaderboard_arguments(user_id, beatmap_md5, mode, filter)?;
     args.add(user_id).map_err(sqlx::Error::Encode)?;
     sqlx::query_as_with(&query, args)
