@@ -133,7 +133,15 @@ impl Beatmap {
     }
 
     pub fn are_mods_rankable(&self, mods: Mods) -> bool {
-        if mods.has_any(Mods::Autoplay | Mods::Cinema | Mods::TargetPractice) {
+        // osu! ranks neither 1K, 2K and 3K nor co-op
+        let unranked = Mods::Autoplay
+            | Mods::Cinema
+            | Mods::TargetPractice
+            | Mods::Key1
+            | Mods::Keys2
+            | Mods::Keys3
+            | Mods::Coop;
+        if mods.has_any(unranked) {
             return false;
         }
 
@@ -177,5 +185,52 @@ impl Beatmap {
             "beatmapId:{}|beatmapSetId:{}|beatmapPlaycount:{}|beatmapPasscount:{}|approvedDate:{}",
             self.beatmap_id, self.beatmap_set_id, self.playcount, self.passcount, fmt_ts,
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Beatmap, BeatmapGamemode, RankedStatus};
+    use crate::entities::mods::Mods;
+
+    fn converted_map() -> Beatmap {
+        Beatmap {
+            beatmap_id: 75,
+            beatmap_set_id: 1,
+            beatmap_md5: "a5b99395a42bd55bc5eb1d2411cbdf8b".to_owned(),
+            song_name: "Kenji Ninuma - DISCO PRINCE [Normal]".to_owned(),
+            file_name: "Kenji Ninuma - DISCOPRINCE (peppy) [Normal].osu".to_owned(),
+            ar: 6.0,
+            od: 6.0,
+            mode: BeatmapGamemode::Any,
+            max_combo: 314,
+            hit_length: 142,
+            bpm: 120,
+            status: RankedStatus::Ranked,
+            status_frozen: false,
+            latest_update: 0,
+            playcount: 10,
+            passcount: 5,
+            ranked_by: None,
+            rating: 10.0,
+            bancho_ranked_status: None,
+            count_circles: Some(160),
+            count_spinners: Some(4),
+            count_sliders: Some(30),
+            bancho_creator_id: None,
+            bancho_creator_name: None,
+        }
+    }
+
+    #[test]
+    fn key_mods_below_four_keys_and_coop_are_unranked() {
+        let map = converted_map();
+
+        for mods in [Mods::Key1, Mods::Keys2, Mods::Keys3, Mods::Coop] {
+            assert!(!map.are_mods_rankable(mods), "{mods:?}");
+        }
+        for mods in [Mods::Keys4, Mods::Keys7, Mods::Keys9] {
+            assert!(map.are_mods_rankable(mods), "{mods:?}");
+        }
     }
 }

@@ -1,5 +1,5 @@
 use crate::adapters::performance_service;
-use crate::adapters::performance_service::{PerformanceRequest, Play};
+use crate::adapters::performance_service::PerformanceRequest;
 use crate::common::error::ServiceResult;
 use crate::entities::mode::Gamemode;
 use crate::entities::mods::Mods;
@@ -30,8 +30,9 @@ pub async fn calculate_for_beatmap(
         mode: mode as _,
         mods: mods.bits(),
         max_combo,
-        play: Play::WithAccuracy { accuracy },
+        accuracy,
         miss_count: 0,
+        hits: None,
     };
 
     let (pp, stars) = match accuracy {
