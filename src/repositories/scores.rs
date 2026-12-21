@@ -113,13 +113,12 @@ fn leaderboard_query(
     )
 }
 
-/// Builds a query for whole leaderboard scores, best first, of the leaderboard entries that
-/// `entries_clause` picks: only those scores' rows are read.
-fn leaderboard_scores_query(
+/// Builds the query for the top of a leaderboard: the whole scores of its best `LIMIT ?`
+/// entries, best first. Only those scores' rows are read.
+fn leaderboard_view_query(
     mode: ModdedGamemode,
     display_pp_as_score: bool,
     filter: &LeaderboardFilter<'_>,
-    entries_clause: &str,
 ) -> String {
     let select = format!(
         r#"SELECT entries.score_rank AS score_rank, users.username AS username, c.tag AS clan_tag,
@@ -127,7 +126,30 @@ fn leaderboard_scores_query(
         s.full_combo AS full_combo, s.mods AS mods, s.`300_count` AS `300_count`,
         s.`100_count` AS `100_count`, s.`50_count` AS `50_count`, s.gekis_count AS gekis_count,
         s.katus_count AS katus_count, s.misses_count AS misses_count, s.time AS time, s.pp AS pp
-        FROM (SELECT score_id, score_rank FROM leaderboard {entries_clause}) entries
+        FROM (SELECT score_id, score_rank FROM leaderboard ORDER BY score_rank LIMIT ?) entries
+        INNER JOIN {} s ON s.id = entries.score_id
+        INNER JOIN users ON users.id = s.userid
+        LEFT JOIN clans c ON c.id = users.clan_id
+        ORDER BY entries.score_rank"#,
+        mode.scores_table(),
+    );
+    leaderboard_query(mode, display_pp_as_score, filter, &select)
+}
+
+/// Builds the query for a user's personal best on a leaderboard: their whole score, ranked
+/// among everyone else's. Only that score's row is read.
+fn leaderboard_personal_best_query(
+    mode: ModdedGamemode,
+    display_pp_as_score: bool,
+    filter: &LeaderboardFilter<'_>,
+) -> String {
+    let select = format!(
+        r#"SELECT entries.score_rank AS score_rank, users.username AS username, c.tag AS clan_tag,
+        s.id AS score_id, s.userid AS user_id, s.score AS score, s.max_combo AS max_combo,
+        s.full_combo AS full_combo, s.mods AS mods, s.`300_count` AS `300_count`,
+        s.`100_count` AS `100_count`, s.`50_count` AS `50_count`, s.gekis_count AS gekis_count,
+        s.katus_count AS katus_count, s.misses_count AS misses_count, s.time AS time, s.pp AS pp
+        FROM (SELECT score_id, score_rank FROM leaderboard WHERE user_id = ?) entries
         INNER JOIN {} s ON s.id = entries.score_id
         INNER JOIN users ON users.id = s.userid
         LEFT JOIN clans c ON c.id = users.clan_id
@@ -176,12 +198,7 @@ pub async fn fetch_leaderboard_view(
     filter: &LeaderboardFilter<'_>,
     leaderboard_size: i32,
 ) -> sqlx::Result<Vec<LeaderboardScore>> {
-    let query = leaderboard_scores_query(
-        mode,
-        display_pp_as_score,
-        filter,
-        "ORDER BY score_rank LIMIT ?",
-    );
+    let query = leaderboard_view_query(mode, display_pp_as_score, filter);
     let mut args = leaderboard_arguments(user_id, beatmap_md5, mode, filter)?;
     args.add(leaderboard_size).map_err(sqlx::Error::Encode)?;
     sqlx::query_as_with(&query, args).fetch_all(&ctx.db).await
@@ -196,7 +213,7 @@ pub async fn fetch_leaderboard_personal_best(
     display_pp_as_score: bool,
     filter: &LeaderboardFilter<'_>,
 ) -> sqlx::Result<Option<LeaderboardScore>> {
-    let query = leaderboard_scores_query(mode, display_pp_as_score, filter, "WHERE user_id = ?");
+    let query = leaderboard_personal_best_query(mode, display_pp_as_score, filter);
     let mut args = leaderboard_arguments(user_id, beatmap_md5, mode, filter)?;
     args.add(user_id).map_err(sqlx::Error::Encode)?;
     sqlx::query_as_with(&query, args)
