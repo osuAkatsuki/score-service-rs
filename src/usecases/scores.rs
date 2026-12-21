@@ -588,14 +588,20 @@ pub async fn submit(
             let task_bm_md5 = beatmap.beatmap_md5.clone();
             let announcement = first_places::announcement(&user, &beatmap, &score);
             ctx.spawn(async move {
-                _ = first_places::handle_first_place(
+                let announcement = match first_places::handle_first_place(
                     &task_ctx,
                     &task_bm_md5,
                     modded_gamemode,
                     score.score_id,
                     user.user_id,
                 )
-                .await;
+                .await
+                {
+                    Ok(Some(replaced)) => {
+                        first_places::with_replaced_first_place(announcement, &replaced)
+                    }
+                    _ => announcement,
+                };
                 _ = first_places::announce(&announcement).await;
             });
         }
