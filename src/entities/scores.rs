@@ -36,6 +36,7 @@ impl ScoreStatus {
     }
 }
 
+#[derive(Clone)]
 pub struct Score {
     pub score_id: i64,
     pub user_id: i64,

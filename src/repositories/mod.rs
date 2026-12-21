@@ -1,6 +1,7 @@
 pub mod achievements;
 pub mod beatmap_ratings;
 pub mod beatmaps;
+pub mod dans;
 pub mod favourites;
 pub mod first_places;
 pub mod lastfm_flags;

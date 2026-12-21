@@ -1,6 +1,7 @@
 pub mod beatmap_ratings;
 pub mod beatmaps;
 pub mod charts;
+pub mod dans;
 pub mod direct;
 pub mod favourites;
 pub mod first_places;

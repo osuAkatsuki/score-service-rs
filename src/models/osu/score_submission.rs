@@ -2,6 +2,7 @@ use crate::common::error::{AppError, ServiceResult};
 use crate::common::multipart::{FromMultipart, FromMultipartError, FromMultipartField, Multipart};
 use crate::common::osu::format_bool;
 use crate::entities::accuracy::Accuracy;
+use crate::entities::dans::Dan;
 use crate::entities::mode::Gamemode;
 use crate::entities::mods::Mods;
 use crate::models::achievements::Achievement;
@@ -126,6 +127,7 @@ pub struct SubmissionCharts {
     pub beatmap_ranking: Chart,
     pub overall_ranking: Chart,
     pub achievements: Vec<Achievement>,
+    pub dan: Option<Dan>,
 }
 
 impl ScoreSubmissionError {
@@ -165,13 +167,15 @@ impl ScoreSubmissionResult {
                     beatmap_ranking,
                     overall_ranking,
                     achievements,
+                    dan,
                 } = charts.as_ref();
                 let beatmap_fmt = beatmap.osu_format();
                 let beatmap_ranking_fmt = beatmap_ranking.osu_format();
                 let overall_ranking_fmt = overall_ranking.osu_format();
                 let achievements_fmt = achievements
                     .iter()
-                    .map(|a| a.osu_format())
+                    .map(Achievement::osu_format)
+                    .chain(dan.iter().map(Dan::osu_format))
                     .collect::<Vec<_>>()
                     .join("/");
 
@@ -878,6 +882,13 @@ mod tests {
                 ),
                 achievement("all-intro-hidden", "Blindsight", "I can see just perfectly"),
             ],
+            dan: Some(Dan {
+                id: 10,
+                ladder: "4k".to_owned(),
+                level: 10,
+                name: "7th Dan".to_owned(),
+                min_accuracy: 96,
+            }),
         }));
 
         let expected = "beatmapId:75|beatmapSetId:1|beatmapPlaycount:10|beatmapPasscount:5\
@@ -887,7 +898,8 @@ mod tests {
             chartId:overall|chartUrl:https://akatsuki.gg/u/1001|chartName:Overall Ranking\
             |ppBefore:100|ppAfter:120|onlineScoreId:1001\
             |achievements-new:osu-skill-pass-1+Rising Star+Can't go forward without the first steps.\
-            /all-intro-hidden+Blindsight+I can see just perfectly";
+            /all-intro-hidden+Blindsight+I can see just perfectly\
+            /dan-4k-10+4K 7th Dan+Passed the course without pausing";
         assert_eq!(result.osu_format(), expected);
     }
 }
