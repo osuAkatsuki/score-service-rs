@@ -597,8 +597,8 @@ pub async fn submit(
                 )
                 .await
                 {
-                    Ok(Some(previous)) => {
-                        first_places::with_previous_first_place(announcement, &previous)
+                    Ok(Some(replaced)) => {
+                        first_places::with_replaced_first_place(announcement, &replaced)
                     }
                     _ => announcement,
                 };

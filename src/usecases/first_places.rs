@@ -13,26 +13,31 @@ use crate::repositories::{first_places, users};
 /// The chat channel first places are announced in
 const ANNOUNCEMENT_CHANNEL: &str = "#announce";
 
-/// The player whose first place a new score took
-pub struct PreviousFirstPlace {
-    pub user_id: i64,
-    pub username: String,
+/// The first place that a new first place replaced
+pub enum ReplacedFirstPlace {
+    /// The player improved their own first place
+    Own,
+    /// The player took another player's first place
+    Other { user_id: i64, username: String },
 }
 
-/// Makes the score the first place on the beatmap, and returns whose first place it took,
-/// unless it was the player's own or that player is restricted.
+/// Makes the score the first place on the beatmap, and returns the first place it replaced,
+/// unless there was none or another player held it who is restricted.
 pub async fn handle_first_place(
     ctx: &RequestContext,
     beatmap_md5: &str,
     mode: ModdedGamemode,
     score_id: i64,
     user_id: i64,
-) -> ServiceResult<Option<PreviousFirstPlace>> {
+) -> ServiceResult<Option<ReplacedFirstPlace>> {
     let previous_user_id = first_places::fetch_holder(ctx, beatmap_md5, mode).await?;
     first_places::replace_first_place(ctx, beatmap_md5, mode, score_id, user_id).await?;
-    let Some(previous_user_id) = previous_user_id.filter(|&id| id != user_id) else {
+    let Some(previous_user_id) = previous_user_id else {
         return Ok(None);
     };
+    if previous_user_id == user_id {
+        return Ok(Some(ReplacedFirstPlace::Own));
+    }
     let previous = users::fetch_username_and_privileges(ctx, previous_user_id).await?;
     Ok(previous.and_then(|(username, privileges)| {
         publicly_named(
@@ -48,10 +53,10 @@ fn publicly_named(
     user_id: i64,
     username: String,
     privileges: Privileges,
-) -> Option<PreviousFirstPlace> {
+) -> Option<ReplacedFirstPlace> {
     privileges
         .is_publicly_visible()
-        .then_some(PreviousFirstPlace { user_id, username })
+        .then_some(ReplacedFirstPlace::Other { user_id, username })
 }
 
 /// Builds the chat message that announces the score as the new first place on the beatmap
@@ -91,13 +96,16 @@ fn format_announcement(
     )
 }
 
-/// Adds whose first place the score took to its announcement
-pub fn with_previous_first_place(announcement: String, previous: &PreviousFirstPlace) -> String {
-    format_with_previous_first_place(
-        announcement,
-        &website::get_profile_link(previous.user_id),
-        &previous.username,
-    )
+/// Adds the first place that the score replaced to its announcement
+pub fn with_replaced_first_place(announcement: String, replaced: &ReplacedFirstPlace) -> String {
+    match replaced {
+        ReplacedFirstPlace::Own => format!("{announcement} (Improved their own #1)"),
+        ReplacedFirstPlace::Other { user_id, username } => format_with_previous_first_place(
+            announcement,
+            &website::get_profile_link(*user_id),
+            username,
+        ),
+    }
 }
 
 fn format_with_previous_first_place(
@@ -150,12 +158,23 @@ mod tests {
     }
 
     #[test]
+    fn says_when_the_player_improved_their_own_first_place() {
+        let announcement = with_replaced_first_place(
+            "[VN] User [https://akatsuki.gg/u/1001 cmyui] has submitted a #1 place on \
+            [https://osu.akatsuki.gg/beatmaps/75 song] +NM (100.00pp)"
+                .to_owned(),
+            &ReplacedFirstPlace::Own,
+        );
+        assert!(announcement.ends_with("song] +NM (100.00pp) (Improved their own #1)"));
+    }
+
+    #[test]
     fn names_a_publicly_visible_previous_holder() {
         let previous = publicly_named(1000, "peppy".to_owned(), Privileges::PubliclyVisible);
-        assert_eq!(
-            previous.map(|previous| previous.username).as_deref(),
-            Some("peppy")
-        );
+        assert!(matches!(
+            previous,
+            Some(ReplacedFirstPlace::Other { user_id: 1000, ref username }) if username == "peppy"
+        ));
     }
 
     #[test]
