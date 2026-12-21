@@ -107,6 +107,16 @@ pub async fn publish_ban_event(ctx: &RequestContext, user_id: i64) -> anyhow::Re
     Ok(())
 }
 
+pub async fn fetch_username_and_privileges(
+    ctx: &RequestContext,
+    user_id: i64,
+) -> sqlx::Result<Option<(String, i32)>> {
+    sqlx::query_as("SELECT username, privileges FROM users WHERE id = ?")
+        .bind(user_id)
+        .fetch_optional(&ctx.db)
+        .await
+}
+
 pub async fn fetch_user_friends(ctx: &RequestContext, user_id: i64) -> sqlx::Result<Vec<i32>> {
     sqlx::query_scalar("SELECT user2 FROM users_relationships WHERE user1 = ?")
         .bind(user_id)
