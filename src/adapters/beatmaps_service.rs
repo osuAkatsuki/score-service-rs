@@ -13,7 +13,7 @@ fn make_url(endpoint: &str) -> String {
     format!("{}{endpoint}", settings.beatmaps_service_base_url)
 }
 
-static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(super::http_client);
+static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(super::service_client);
 
 #[derive(Deserialize)]
 pub struct AkatsukiBeatmap {
