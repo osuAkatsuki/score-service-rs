@@ -4,7 +4,7 @@ use crate::entities::dans::Dan;
 /// Returns the dan that a course is for, unless only staff can give it.
 pub async fn fetch_earnable(ctx: &RequestContext, beatmap_md5: &str) -> sqlx::Result<Option<Dan>> {
     sqlx::query_as(
-        "SELECT id, CAST(ladder AS CHAR) AS ladder, level, name, min_accuracy
+        "SELECT id, CAST(ladder AS CHAR) AS ladder, level, name, min_accuracy, needs_score_v2
         FROM dans
         WHERE beatmap_md5 = ? AND min_accuracy IS NOT NULL",
     )

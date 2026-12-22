@@ -8,6 +8,8 @@ pub struct Dan {
     pub level: u8,
     pub name: String,
     pub min_accuracy: u8,
+    /// Whether it has to be played with ScoreV2, or without it.
+    pub needs_score_v2: bool,
 }
 
 impl Dan {
@@ -54,6 +56,7 @@ mod tests {
             level: 7,
             name: "7th Dan".to_owned(),
             min_accuracy: 97,
+            needs_score_v2: true,
         };
         assert_eq!(
             dan.osu_format(),

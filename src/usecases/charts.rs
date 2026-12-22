@@ -36,8 +36,10 @@ pub fn beatmap_ranking(
                 "accuracy",
                 personal_best
                     .as_ref()
-                    .map(|pb| pb.accuracy.as_percent(pb.mode.as_gamemode())),
-                new_score.accuracy.as_percent(new_score.mode.as_gamemode()),
+                    .map(|pb| pb.accuracy.as_percent(pb.mode.as_gamemode(), pb.mods)),
+                new_score
+                    .accuracy
+                    .as_percent(new_score.mode.as_gamemode(), new_score.mods),
             ),
             ChartEntry::new_int(
                 "pp",
