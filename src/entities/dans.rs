@@ -21,7 +21,7 @@ impl Dan {
     pub fn osu_format(&self) -> String {
         let icon_file = format!("dan-{}-{}", self.ladder.replace('_', "-"), self.level);
         let name = self.full_name();
-        format!("{icon_file}+{name}+Passed the course without pausing")
+        format!("{icon_file}+{name}+Passed the course")
     }
 }
 
@@ -57,7 +57,7 @@ mod tests {
         };
         assert_eq!(
             dan.osu_format(),
-            "dan-4k-ln-7+4K LN 7th Dan+Passed the course without pausing"
+            "dan-4k-ln-7+4K LN 7th Dan+Passed the course"
         );
     }
 }

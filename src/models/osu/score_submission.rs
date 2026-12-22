@@ -899,7 +899,7 @@ mod tests {
             |ppBefore:100|ppAfter:120|onlineScoreId:1001\
             |achievements-new:osu-skill-pass-1+Rising Star+Can't go forward without the first steps.\
             /all-intro-hidden+Blindsight+I can see just perfectly\
-            /dan-4k-10+4K 7th Dan+Passed the course without pausing";
+            /dan-4k-10+4K 7th Dan+Passed the course";
         assert_eq!(result.osu_format(), expected);
     }
 }

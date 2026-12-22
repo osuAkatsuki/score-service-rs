@@ -118,8 +118,8 @@ fn refusal_message(dan: &Dan, flaw: DanAttemptFlaw) -> String {
     let dan = dan.full_name();
     match flaw {
         DanAttemptFlaw::Paused => format!(
-            "Your score was good enough for {dan}, but the game was paused, so it doesn't count. \
-            Switching to another window pauses the game too."
+            "Your score was good enough for {dan}, but the game was paused where the course doesn't allow it, \
+            so it doesn't count. Switching to another window pauses the game too."
         ),
         DanAttemptFlaw::NotVerified => format!(
             "Your score was good enough for {dan}, but I couldn't watch all of it to check for pauses, \
