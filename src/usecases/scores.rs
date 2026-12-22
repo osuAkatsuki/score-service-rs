@@ -548,17 +548,11 @@ pub async fn submit(
     // towards anything either, so it is only shown to the user and never too high to be legit.
     if !beatmap.has_leaderboards() {
         stats::update(&ctx, user.user_id, modded_gamemode, &update_stats).await?;
-
-        // Restricted users do not earn any dans
-        let dan = match user.privileges.is_publicly_visible() {
-            true => dans::award(&ctx, &score).for_results().await,
-            false => None,
-        };
         return Ok(ScoreSubmissionResult::EmptyCharts {
             beatmap: Box::new(beatmap),
             score_id: score.score_id,
             performance: Some(score.performance),
-            dan,
+            dan: None,
         });
     }
 
