@@ -72,6 +72,9 @@ async fn award_now(
     let refusal = match finished {
         Some(FinishedDanAttempt { flaw: None, .. }) => None,
         Some(FinishedDanAttempt {
+            told_player: true, ..
+        }) => return Ok(()),
+        Some(FinishedDanAttempt {
             flaw: Some(flaw), ..
         }) => Some(flaw),
         None => Some(DanAttemptFlaw::NotVerified),

@@ -33,6 +33,9 @@ pub struct FinishedDanAttempt {
     pub total_score: i32,
     /// Why it doesn't count, if it doesn't.
     pub flaw: Option<DanAttemptFlaw>,
+    /// Whether the bot told the player about the flaw while they were still playing.
+    #[serde(default)]
+    pub told_player: bool,
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Deserialize)]
