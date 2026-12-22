@@ -43,7 +43,7 @@ pub async fn fetch_one_and_auth(
     let user = user.ok_or(AppError::UsersNotFound)?;
     let is_right = ctx
         .password_checker
-        .is_right(password, &user.password_md5)
+        .is_right(user.id, password, &user.password_md5)
         .await?;
     if !is_right {
         return Err(AppError::UsersInvalidCredentials);
