@@ -32,7 +32,7 @@ pub async fn create(ctx: &RequestContext, args: CreateScoreArgs<'_>) -> sqlx::Re
     );
     let now = Utc::now();
     let vn_mode = mode.as_gamemode();
-    let accuracy_percent = accuracy.as_percent(vn_mode);
+    let accuracy_percent = accuracy.as_percent(vn_mode, mods);
     let query_result = sqlx::query(&query)
         .bind(beatmap_md5)
         .bind(user_id)

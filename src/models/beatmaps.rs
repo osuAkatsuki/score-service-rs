@@ -108,6 +108,14 @@ impl From<AkatsukiBeatmap> for Beatmap {
     }
 }
 
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum ModsRanking {
+    Ranked,
+    /// The pass is kept, but it never counts for leaderboards, performance or achievements.
+    Unranked,
+    Refused,
+}
+
 impl Beatmap {
     const LEADERBOARD_STATUSES: &'static [RankedStatus] = &[
         RankedStatus::Ranked,
@@ -136,7 +144,8 @@ impl Beatmap {
             + self.count_spinners.unwrap_or(0)
     }
 
-    pub fn are_mods_rankable(&self, mods: Mods) -> bool {
+    /// What becomes of a pass with these mods.
+    pub fn mods_ranking(&self, mods: Mods) -> ModsRanking {
         // osu! ranks neither 1K, 2K and 3K nor co-op
         let unranked = Mods::Autoplay
             | Mods::Cinema
@@ -146,16 +155,20 @@ impl Beatmap {
             | Mods::Keys3
             | Mods::Coop;
         if mods.has_any(unranked) {
-            return false;
+            return ModsRanking::Refused;
         }
 
+        let has_score_v2 = mods.contains(Mods::ScoreV2);
         match self.mode {
-            BeatmapGamemode::Any | BeatmapGamemode::Catch => {
-                let object_count = self.object_count();
-                let has_sv2 = mods.contains(Mods::ScoreV2);
-                (object_count >= 7000) == has_sv2
+            BeatmapGamemode::Any | BeatmapGamemode::Catch
+                if (self.object_count() >= 7000) != has_score_v2 =>
+            {
+                ModsRanking::Refused
             }
-            _ => !mods.contains(Mods::ScoreV2),
+            BeatmapGamemode::Taiko if has_score_v2 => ModsRanking::Refused,
+            // Some dans are earned with it
+            BeatmapGamemode::Mania if has_score_v2 => ModsRanking::Unranked,
+            _ => ModsRanking::Ranked,
         }
     }
 
@@ -194,7 +207,7 @@ impl Beatmap {
 
 #[cfg(test)]
 mod tests {
-    use super::{Beatmap, BeatmapGamemode, RankedStatus};
+    use super::{Beatmap, BeatmapGamemode, ModsRanking, RankedStatus};
     use crate::entities::mods::Mods;
 
     fn converted_map() -> Beatmap {
@@ -231,10 +244,36 @@ mod tests {
         let map = converted_map();
 
         for mods in [Mods::Key1, Mods::Keys2, Mods::Keys3, Mods::Coop] {
-            assert!(!map.are_mods_rankable(mods), "{mods:?}");
+            assert_eq!(map.mods_ranking(mods), ModsRanking::Refused, "{mods:?}");
         }
         for mods in [Mods::Keys4, Mods::Keys7, Mods::Keys9] {
-            assert!(map.are_mods_rankable(mods), "{mods:?}");
+            assert_eq!(map.mods_ranking(mods), ModsRanking::Ranked, "{mods:?}");
         }
+    }
+
+    #[test]
+    fn score_v2_is_only_kept_where_something_uses_it() {
+        let map_of = |mode, count_circles| Beatmap {
+            mode,
+            count_circles: Some(count_circles),
+            ..converted_map()
+        };
+        for (mode, count_circles, expected) in [
+            (BeatmapGamemode::Any, 160, ModsRanking::Refused),
+            (BeatmapGamemode::Any, 7000, ModsRanking::Ranked),
+            (BeatmapGamemode::Taiko, 160, ModsRanking::Refused),
+            (BeatmapGamemode::Mania, 160, ModsRanking::Unranked),
+            (BeatmapGamemode::Mania, 7000, ModsRanking::Unranked),
+        ] {
+            let map = map_of(mode, count_circles);
+            assert_eq!(
+                map.mods_ranking(Mods::ScoreV2),
+                expected,
+                "{:?} with {count_circles} circles",
+                map.mode
+            );
+        }
+        let mania_map = map_of(BeatmapGamemode::Mania, 7000);
+        assert_eq!(mania_map.mods_ranking(Mods::None), ModsRanking::Ranked);
     }
 }

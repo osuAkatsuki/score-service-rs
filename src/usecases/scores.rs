@@ -13,7 +13,7 @@ use crate::entities::scores::{
 };
 use crate::entities::stats::{Stats, UpdateStats};
 use crate::models::achievements::Achievement;
-use crate::models::beatmaps::RankedStatus;
+use crate::models::beatmaps::{ModsRanking, RankedStatus};
 use crate::models::osu::leaderboards::{
     FetchLeaderboardArgs, LeaderboardType, UserLeaderboardScoresView, UserLeaderboardView,
 };
@@ -23,7 +23,9 @@ use crate::models::osu::score_submission::{
 };
 use crate::repositories::{match_game_scores, scores};
 use crate::settings::AppSettings;
-use crate::usecases::{beatmaps, charts, first_places, performance_caps, replays, stats, users};
+use crate::usecases::{
+    beatmaps, charts, dans, first_places, performance_caps, replays, stats, users,
+};
 use tracing::{error, info, warn};
 
 pub async fn fetch_one(ctx: &RequestContext, score_id: i64) -> ServiceResult<Score> {
@@ -311,7 +313,8 @@ pub async fn submit(
         _ = users::handle_pending_username_change(&task_ctx, user.user_id).await;
     });
     let mut beatmap = beatmaps::fetch_by_md5(&args.beatmap_md5).await?;
-    if !beatmap.are_mods_rankable(args.score.stats.mods) || !beatmap.can_submit() {
+    let mods_ranking = beatmap.mods_ranking(args.score.stats.mods);
+    if mods_ranking == ModsRanking::Refused || !beatmap.can_submit() {
         return Ok(ScoreSubmissionResult::Err(ScoreSubmissionError::Disallowed));
     }
 
@@ -415,21 +418,34 @@ pub async fn submit(
         return Ok(ScoreSubmissionResult::Ok);
     }
 
-    if beatmap.has_leaderboards() && args.score.stats.max_combo as u32 > old_stats.max_combo {
+    let is_ranked_pass = mods_ranking == ModsRanking::Ranked;
+    if is_ranked_pass
+        && beatmap.has_leaderboards()
+        && args.score.stats.max_combo as u32 > old_stats.max_combo
+    {
         update_stats.update_max_combo(args.score.stats.max_combo);
     }
 
-    let performance = performance_service::calculate(performance_request(
-        beatmap.beatmap_id,
-        &beatmap.beatmap_md5,
-        &args.score.stats,
-        sanitized_mods,
-    ))
-    .await;
+    let performance = match is_ranked_pass {
+        true => performance_service::calculate(performance_request(
+            beatmap.beatmap_id,
+            &beatmap.beatmap_md5,
+            &args.score.stats,
+            sanitized_mods,
+        ))
+        .await
+        .ok(),
+        false => None,
+    };
 
     // Skip stats calculation if performance calc fails.
-    // The score is kept as a pass that is worth nothing until its performance is recalculated.
-    let Ok(performance) = performance else {
+    // The score is kept as a pass that is worth nothing until its performance is recalculated,
+    // which never happens to an unranked one.
+    let Some(performance) = performance else {
+        let status = match is_ranked_pass {
+            true => ScoreStatus::Completed,
+            false => ScoreStatus::Unranked,
+        };
         let score = scores::create(
             &ctx,
             CreateScoreArgs {
@@ -443,7 +459,7 @@ pub async fn submit(
                 mods: sanitized_mods,
                 performance: 0.0,
                 score_md5: &args.score.score_md5,
-                status: ScoreStatus::Completed,
+                status,
             },
         )
         .await?;
@@ -451,10 +467,16 @@ pub async fn submit(
         store_replay_and_publish(&ctx, args, score.score_id, user.user_id, modded_gamemode);
         stats::update(&ctx, user.user_id, modded_gamemode, &update_stats).await?;
 
+        // Restricted users do not earn any dans
+        let dan = match user.privileges.is_publicly_visible() {
+            true => dans::award(&ctx, &score).for_results().await,
+            false => None,
+        };
         return Ok(ScoreSubmissionResult::EmptyCharts {
             beatmap: Box::new(beatmap),
             score_id: score.score_id,
             performance: None,
+            dan,
         });
     };
     let personal_best =
@@ -526,10 +548,17 @@ pub async fn submit(
     // towards anything either, so it is only shown to the user and never too high to be legit.
     if !beatmap.has_leaderboards() {
         stats::update(&ctx, user.user_id, modded_gamemode, &update_stats).await?;
+
+        // Restricted users do not earn any dans
+        let dan = match user.privileges.is_publicly_visible() {
+            true => dans::award(&ctx, &score).for_results().await,
+            false => None,
+        };
         return Ok(ScoreSubmissionResult::EmptyCharts {
             beatmap: Box::new(beatmap),
             score_id: score.score_id,
             performance: Some(score.performance),
+            dan,
         });
     }
 
@@ -548,6 +577,9 @@ pub async fn submit(
         users::restrict_user(&ctx, user.user_id, &reason).await?;
         restricted = true;
     }
+
+    // Restricted users do not earn any dans
+    let pending_dan = (!restricted).then(|| dans::award(&ctx, &score));
 
     // The leaderboards of vanilla modes are ordered by score, all others by performance
     let ranking_metric = |score: &Score| match modded_gamemode.mode_mod() {
@@ -674,9 +706,15 @@ pub async fn submit(
         ],
     };*/
 
+    let dan = match pending_dan {
+        Some(pending_dan) => pending_dan.for_results().await,
+        None => None,
+    };
+
     Ok(ScoreSubmissionResult::Charts(Box::new(SubmissionCharts {
         beatmap,
         achievements,
+        dan,
         score_id: score.score_id,
         beatmap_ranking: beatmap_ranking_chart,
         overall_ranking: overall_ranking_chart,
@@ -817,7 +855,7 @@ fn performance_request<'a>(
         mode: stats.mode as _,
         mods: mods.bits(),
         max_combo: stats.max_combo as _,
-        accuracy: hits.as_percent(stats.mode),
+        accuracy: hits.as_percent(stats.mode, mods),
         miss_count: hits.count_miss as _,
         hits: Some(SubmittedHits {
             count_300: hits.count_300.into(),

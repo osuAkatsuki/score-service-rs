@@ -28,14 +28,20 @@ pub enum ScoreStatus {
     /// A pass that is not the best score of the user on the beatmap
     Completed = 2,
     Best = 3,
+    /// A pass that can't become the best score, because of its mods
+    Unranked = 4,
 }
 
 impl ScoreStatus {
     pub const fn is_pass(&self) -> bool {
-        matches!(self, ScoreStatus::Completed | ScoreStatus::Best)
+        matches!(
+            self,
+            ScoreStatus::Completed | ScoreStatus::Best | ScoreStatus::Unranked
+        )
     }
 }
 
+#[derive(Clone)]
 pub struct Score {
     pub score_id: i64,
     pub user_id: i64,
@@ -205,6 +211,7 @@ impl From<i8> for ScoreStatus {
             1 => ScoreStatus::Failed,
             2 => ScoreStatus::Completed,
             3 => ScoreStatus::Best,
+            4 => ScoreStatus::Unranked,
             _ => ScoreStatus::Failed,
         }
     }
