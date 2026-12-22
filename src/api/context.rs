@@ -2,6 +2,7 @@ use crate::achievements::Achievement;
 use crate::common::amqp::AmqpPublisher;
 use crate::common::axum_ip::IpAddrInfo;
 use crate::common::error::{AppError, ServiceResult};
+use crate::common::password_checker::PasswordChecker;
 use crate::common::redis_pool::RedisPool;
 use crate::common::state::AppState;
 use axum::extract::FromRequestParts;
@@ -17,6 +18,7 @@ pub struct RequestContext {
     pub redis: RedisPool,
     pub amqp_publisher: Option<Arc<AmqpPublisher>>,
     pub s3_client: Option<aws_sdk_s3::Client>,
+    pub password_checker: PasswordChecker,
     pub achievements: &'static [Achievement],
     pub background_tasks: TaskTracker,
     pub request_ip: IpAddrInfo,
@@ -49,6 +51,7 @@ impl FromRequestParts<AppState> for RequestContext {
             redis: state.redis.clone(),
             amqp_publisher: state.amqp_publisher.clone(),
             s3_client: state.s3_client.clone(),
+            password_checker: state.password_checker.clone(),
             achievements: state.achievements,
             background_tasks: state.background_tasks.clone(),
             request_ip: ip_info,

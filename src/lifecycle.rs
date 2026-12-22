@@ -1,5 +1,6 @@
 use crate::achievements::Achievement;
 use crate::common::amqp::{self, AmqpPublisher};
+use crate::common::password_checker::PasswordChecker;
 use crate::common::redis_pool::{RedisPool, RedisPoolManager};
 use crate::common::state::AppState;
 use crate::repositories::achievements;
@@ -38,6 +39,7 @@ pub async fn initialize_state(settings: &'static AppSettings) -> anyhow::Result<
         redis,
         s3_client,
         amqp_publisher,
+        password_checker: PasswordChecker::default(),
         achievements,
         background_tasks: TaskTracker::new(),
     })

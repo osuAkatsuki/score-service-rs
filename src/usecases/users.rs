@@ -14,19 +14,6 @@ fn make_safe_username(username: &str) -> String {
     username.trim_end().to_lowercase().replace(' ', "_")
 }
 
-/// Verifying a password against its hash is slow by design,
-/// so it must not hold up the other requests in the meantime.
-async fn verify_password(password: &str, password_hash: &str) -> ServiceResult<bool> {
-    let task_password = password.to_owned();
-    let task_password_hash = password_hash.to_owned();
-    let is_correct = tokio::task::spawn_blocking(move || {
-        bcrypt::verify(&task_password, &task_password_hash).unwrap_or(false)
-    })
-    .await?;
-
-    Ok(is_correct)
-}
-
 pub async fn fetch_one_by_username(ctx: &RequestContext, username: &str) -> ServiceResult<User> {
     let username_safe = make_safe_username(username);
     match users::fetch_one_by_username_safe(ctx, &username_safe).await {
@@ -54,7 +41,11 @@ pub async fn fetch_one_and_auth(
         wrong_passwords::begin_attempt(ctx, ip_addr, user_id, &username_safe, password).await?;
 
     let user = user.ok_or(AppError::UsersNotFound)?;
-    if !verify_password(password, &user.password_md5).await? {
+    let is_right = ctx
+        .password_checker
+        .is_right(user.id, password, &user.password_md5)
+        .await?;
+    if !is_right {
         return Err(AppError::UsersInvalidCredentials);
     }
     attempt.undo(ctx).await?;
@@ -173,19 +164,5 @@ mod tests {
         assert_eq!(make_safe_username("Cookiezi"), "cookiezi");
         assert_eq!(make_safe_username("Lil Darkie "), "lil_darkie");
         assert_eq!(make_safe_username("[ Shigetora ]"), "[_shigetora_]");
-    }
-
-    #[tokio::test]
-    async fn verifies_passwords_against_their_hash() {
-        let password = "5f4dcc3b5aa765d61d8327deb882cf99";
-        let password_hash = bcrypt::hash(password, 4).unwrap();
-
-        assert!(!verify_password("wrong", &password_hash).await.unwrap());
-        assert!(verify_password(password, &password_hash).await.unwrap());
-    }
-
-    #[tokio::test]
-    async fn rejects_passwords_of_users_with_a_malformed_hash() {
-        assert!(!verify_password("password", "not a hash").await.unwrap());
     }
 }
