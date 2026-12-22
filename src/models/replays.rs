@@ -185,6 +185,7 @@ mod tests {
             count_sliders: None,
             bancho_creator_id: None,
             bancho_creator_name: None,
+            key_count: None,
         };
 
         let replay_file = ReplayFile::new(&score(), "cmyui", &beatmap, &[]);

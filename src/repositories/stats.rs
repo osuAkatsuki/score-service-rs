@@ -127,6 +127,35 @@ pub async fn update(
     Ok(())
 }
 
+pub async fn save_mania_key_stats(
+    ctx: &RequestContext,
+    user_id: i64,
+    key_count: u8,
+    pp: u32,
+    avg_accuracy: f64,
+) -> sqlx::Result<()> {
+    // MySQL assigns in this order, so latest_pp_awarded still sees the old pp
+    const QUERY: &str = r#"
+    INSERT INTO user_mania_key_stats (user_id, key_count, pp, avg_accuracy, latest_pp_awarded)
+    VALUES (?, ?, ?, ?, UNIX_TIMESTAMP()) AS new
+    ON DUPLICATE KEY UPDATE
+    latest_pp_awarded = IF(
+        new.pp > user_mania_key_stats.pp,
+        new.latest_pp_awarded,
+        user_mania_key_stats.latest_pp_awarded
+    ),
+    pp = new.pp,
+    avg_accuracy = new.avg_accuracy"#;
+    sqlx::query(QUERY)
+        .bind(user_id)
+        .bind(key_count)
+        .bind(pp)
+        .bind(avg_accuracy)
+        .execute(&ctx.db)
+        .await?;
+    Ok(())
+}
+
 pub async fn increment_replays_watched(
     ctx: &RequestContext,
     user_id: i64,

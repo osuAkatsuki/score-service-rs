@@ -53,13 +53,15 @@ pub async fn update_rank(
     Ok(updated_rank)
 }
 
-/// Recalculates the users' weighted stats (e.g. pp, accuracy)
+/// Recalculates the users' weighted stats (e.g. pp, accuracy), from all plays or from those on
+/// beatmaps with this many keys
 pub async fn recalculate_weighted(
     ctx: &RequestContext,
     user_id: i64,
     mode: ModdedGamemode,
+    key_count: Option<u8>,
 ) -> ServiceResult<(u32, f64)> {
-    let top_plays = scores::fetch_user_top_plays(ctx, user_id, mode).await?;
+    let top_plays = scores::fetch_user_top_plays(ctx, user_id, mode, key_count).await?;
     if top_plays.is_empty() {
         return Ok((0, 100.0));
     }
@@ -75,9 +77,21 @@ pub async fn recalculate_weighted(
         .collect();
     let (weighted_pp, weighted_acc) = weigh_top_plays(&top_plays);
 
-    let bonus_pp = calculate_bonus_pp(ctx, user_id, mode).await?;
+    let bonus_pp = calculate_bonus_pp(ctx, user_id, mode, key_count).await?;
     let total_pp = (weighted_pp + bonus_pp).round() as u32;
     Ok((total_pp, weighted_acc))
+}
+
+/// Recalculates the user's pp and accuracy on mania beatmaps with this many keys
+pub async fn update_mania_key_stats(
+    ctx: &RequestContext,
+    user_id: i64,
+    key_count: u8,
+) -> ServiceResult<()> {
+    let (pp, avg_accuracy) =
+        recalculate_weighted(ctx, user_id, ModdedGamemode::Mania, Some(key_count)).await?;
+    stats::save_mania_key_stats(ctx, user_id, key_count, pp, avg_accuracy).await?;
+    Ok(())
 }
 
 /// Weighs the performance and accuracy of scores that are sorted by their performance.
@@ -105,10 +119,16 @@ pub async fn calculate_bonus_pp(
     ctx: &RequestContext,
     user_id: i64,
     mode: ModdedGamemode,
+    key_count: Option<u8>,
 ) -> ServiceResult<f64> {
-    let ranked_scores_count =
-        scores::fetch_user_ranked_scores_count(ctx, user_id, mode, BONUS_PP_RANKED_SCORES_LIMIT)
-            .await?;
+    let ranked_scores_count = scores::fetch_user_ranked_scores_count(
+        ctx,
+        user_id,
+        mode,
+        key_count,
+        BONUS_PP_RANKED_SCORES_LIMIT,
+    )
+    .await?;
     Ok(bonus_pp(ranked_scores_count))
 }
 

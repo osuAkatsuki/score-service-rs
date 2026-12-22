@@ -40,6 +40,7 @@ pub struct AkatsukiBeatmap {
     pub count_sliders: Option<i32>,
     pub bancho_creator_id: Option<i32>,
     pub bancho_creator_name: Option<String>,
+    pub key_count: Option<u8>,
 }
 
 /// A beatmap in the format of the cheesegull beatmap mirror
