@@ -705,7 +705,6 @@ mod tests {
             latest_update: 1_700_000_000,
             playcount: 10,
             passcount: 5,
-            ranked_by: None,
             rating: 8.5,
             bancho_ranked_status: None,
             count_circles: Some(160),

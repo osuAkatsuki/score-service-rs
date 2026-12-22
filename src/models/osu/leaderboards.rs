@@ -150,7 +150,6 @@ mod tests {
             latest_update: 0,
             playcount: 10,
             passcount: 5,
-            ranked_by: None,
             rating,
             bancho_ranked_status: None,
             count_circles: Some(160),
