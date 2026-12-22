@@ -450,6 +450,7 @@ pub async fn submit(
         return Ok(ScoreSubmissionResult::EmptyCharts {
             beatmap: Box::new(beatmap),
             score_id: score.score_id,
+            performance: None,
         });
     };
     let personal_best =

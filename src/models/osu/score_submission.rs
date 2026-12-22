@@ -109,10 +109,12 @@ pub enum ScoreSubmissionResult {
     Ok,
     Err(ScoreSubmissionError),
     /// The score was stored, but there are no rankings to show for it (yet).
-    /// The client opens its ranking panel with every column left blank.
+    /// The client opens its ranking panel with every column but the pp left blank,
+    /// and that one too if the performance of the score is not known.
     EmptyCharts {
         beatmap: Box<Beatmap>,
         score_id: i64,
+        performance: Option<f32>,
     },
     Charts(Box<SubmissionCharts>),
 }
@@ -148,12 +150,19 @@ impl ScoreSubmissionResult {
         match self {
             ScoreSubmissionResult::Ok => ScoreSubmissionError::Disallowed.osu_format().to_owned(),
             ScoreSubmissionResult::Err(e) => e.osu_format().to_owned(),
-            ScoreSubmissionResult::EmptyCharts { beatmap, score_id } => {
+            ScoreSubmissionResult::EmptyCharts {
+                beatmap,
+                score_id,
+                performance,
+            } => {
                 // The client only insists on the beatmap info.
                 // Beatmap Ranking is there to show a tooltip on the pp amount.
                 // Overall Ranking is there for the score id.
+                let pp = performance
+                    .map(|pp| pp.round().to_string())
+                    .unwrap_or_default();
                 format!(
-                    "{}\nchartId:beatmap|chartName:Beatmap Ranking|rankBefore:0|ppBefore:|ppAfter:\n\
+                    "{}\nchartId:beatmap|chartName:Beatmap Ranking|rankBefore:0|ppBefore:|ppAfter:{pp}\n\
                     chartId:overall|chartName:Overall Ranking|onlineScoreId:{score_id}",
                     beatmap.osu_format()
                 )
@@ -841,11 +850,27 @@ mod tests {
         let result = ScoreSubmissionResult::EmptyCharts {
             beatmap: Box::new(beatmap()),
             score_id: 1001,
+            performance: None,
         };
 
         let expected = "beatmapId:75|beatmapSetId:1|beatmapPlaycount:10|beatmapPasscount:5\
             |approvedDate:2023-11-14 22:13:20\n\
             chartId:beatmap|chartName:Beatmap Ranking|rankBefore:0|ppBefore:|ppAfter:\n\
+            chartId:overall|chartName:Overall Ranking|onlineScoreId:1001";
+        assert_eq!(result.osu_format(), expected);
+    }
+
+    #[test]
+    fn formats_empty_charts_with_the_pp_of_the_score() {
+        let result = ScoreSubmissionResult::EmptyCharts {
+            beatmap: Box::new(beatmap()),
+            score_id: 1001,
+            performance: Some(727.277),
+        };
+
+        let expected = "beatmapId:75|beatmapSetId:1|beatmapPlaycount:10|beatmapPasscount:5\
+            |approvedDate:2023-11-14 22:13:20\n\
+            chartId:beatmap|chartName:Beatmap Ranking|rankBefore:0|ppBefore:|ppAfter:727\n\
             chartId:overall|chartName:Overall Ranking|onlineScoreId:1001";
         assert_eq!(result.osu_format(), expected);
     }
