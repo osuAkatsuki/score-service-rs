@@ -4,7 +4,7 @@ use crate::settings::AppSettings;
 use chrono::DateTime;
 
 #[repr(u8)]
-#[derive(Debug)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum BeatmapGamemode {
     Any = 0,
     Taiko = 1,
@@ -74,6 +74,9 @@ pub struct Beatmap {
     pub count_sliders: Option<i32>,
     pub bancho_creator_id: Option<i32>,
     pub bancho_creator_name: Option<String>,
+    /// How many keys a mania beatmap has. Beatmaps of other modes have none, also when they are
+    /// played in mania.
+    pub key_count: Option<u8>,
 }
 
 impl From<AkatsukiBeatmap> for Beatmap {
@@ -102,6 +105,7 @@ impl From<AkatsukiBeatmap> for Beatmap {
             count_sliders: value.count_sliders,
             bancho_creator_id: value.bancho_creator_id,
             bancho_creator_name: value.bancho_creator_name,
+            key_count: value.key_count,
         }
     }
 }
@@ -113,6 +117,9 @@ pub enum ModsRanking {
     Unranked,
     Refused,
 }
+
+/// The key counts of mania that have a leaderboard of their own.
+const RANKED_KEY_COUNTS: [u8; 2] = [4, 7];
 
 impl Beatmap {
     const LEADERBOARD_STATUSES: &'static [RankedStatus] = &[
@@ -134,6 +141,12 @@ impl Beatmap {
 
     pub fn is_ranked(&self) -> bool {
         Self::RANKED_STATUSES.contains(&self.status)
+    }
+
+    /// The key count whose leaderboard the plays on this beatmap count towards.
+    pub fn ranked_key_count(&self) -> Option<u8> {
+        self.key_count
+            .filter(|key_count| self.is_ranked() && RANKED_KEY_COUNTS.contains(key_count))
     }
 
     pub fn object_count(&self) -> i32 {
@@ -233,6 +246,7 @@ mod tests {
             count_sliders: Some(30),
             bancho_creator_id: None,
             bancho_creator_name: None,
+            key_count: None,
         }
     }
 
@@ -246,6 +260,25 @@ mod tests {
         for mods in [Mods::Keys4, Mods::Keys7, Mods::Keys9] {
             assert_eq!(map.mods_ranking(mods), ModsRanking::Ranked, "{mods:?}");
         }
+    }
+
+    #[test]
+    fn plays_count_towards_4k_and_7k_on_ranked_mania_beatmaps_with_that_many_keys() {
+        let ranked_key_count = |key_count, status| {
+            Beatmap {
+                key_count,
+                status,
+                ..converted_map()
+            }
+            .ranked_key_count()
+        };
+        for status in [RankedStatus::Ranked, RankedStatus::Approved] {
+            assert_eq!(ranked_key_count(Some(4), status), Some(4));
+            assert_eq!(ranked_key_count(Some(7), status), Some(7));
+            assert_eq!(ranked_key_count(Some(5), status), None);
+            assert_eq!(ranked_key_count(None, status), None);
+        }
+        assert_eq!(ranked_key_count(Some(4), RankedStatus::Loved), None);
     }
 
     #[test]

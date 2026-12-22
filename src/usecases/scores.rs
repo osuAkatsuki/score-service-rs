@@ -607,7 +607,7 @@ pub async fn submit(
     if status == ScoreStatus::Best {
         if is_ranked {
             let (new_pp, new_avg_acc) =
-                stats::recalculate_weighted(&ctx, user.user_id, modded_gamemode).await?;
+                stats::recalculate_weighted(&ctx, user.user_id, modded_gamemode, None).await?;
             update_stats.update_avg_accuracy(new_avg_acc);
             if old_stats.pp != new_pp {
                 update_stats.update_pp(new_pp);
@@ -620,6 +620,20 @@ pub async fn submit(
                     stats::update_rank(&ctx, user.user_id, modded_gamemode, &user.country, new_pp)
                         .await?;
             }
+        }
+
+        if let Some(key_count) = beatmap.ranked_key_count() {
+            let task_ctx = ctx.clone();
+            ctx.spawn(async move {
+                if let Err(e) =
+                    stats::update_mania_key_stats(&task_ctx, user.user_id, key_count).await
+                {
+                    error!(
+                        user.user_id,
+                        key_count, "Failed to update the mania key stats: {e:?}"
+                    );
+                }
+            });
         }
 
         // The best play on this beatmap

@@ -327,10 +327,21 @@ pub async fn fetch_user_best(
         .await
 }
 
+/// The condition for beatmaps that count towards the stats of a user, of all of them or of the
+/// ones with this many keys.
+fn ranked_beatmaps(key_count: Option<u8>) -> String {
+    match key_count {
+        Some(key_count) => format!("b.ranked IN (2, 3) AND b.key_count = {key_count}"),
+        None => "b.ranked IN (2, 3)".to_owned(),
+    }
+}
+
+/// The user's best 100 plays, of all of them or of those on beatmaps with this many keys.
 pub async fn fetch_user_top_plays(
     ctx: &RequestContext,
     user_id: i64,
     mode: ModdedGamemode,
+    key_count: Option<u8>,
 ) -> sqlx::Result<Vec<Score>> {
     let table_name = mode.scores_table();
     let query = format!(
@@ -342,11 +353,12 @@ pub async fn fetch_user_top_plays(
             JOIN beatmaps b USING(beatmap_md5)
             WHERE s.completed = 3
             AND s.play_mode = ?
-            AND b.ranked IN (3, 2)
+            AND {}
             AND s.userid = ?
             ORDER BY s.pp DESC
             LIMIT 100
-        "#
+        "#,
+        ranked_beatmaps(key_count)
     );
 
     sqlx::query_as(&query)
@@ -375,6 +387,7 @@ pub async fn fetch_user_ranked_scores_count(
     ctx: &RequestContext,
     user_id: i64,
     mode: ModdedGamemode,
+    key_count: Option<u8>,
     limit: i64,
 ) -> sqlx::Result<i64> {
     let query = format!(
@@ -382,11 +395,12 @@ pub async fn fetch_user_ranked_scores_count(
         SELECT COUNT(*) FROM (
             SELECT 1 FROM {} s
             JOIN beatmaps b USING(beatmap_md5)
-            WHERE b.ranked IN (2, 3) AND s.completed = 3
+            WHERE {} AND s.completed = 3
             AND s.play_mode = ? AND s.userid = ?
             LIMIT ?
         ) ranked"#,
-        mode.scores_table()
+        mode.scores_table(),
+        ranked_beatmaps(key_count)
     );
 
     sqlx::query_scalar(&query)
