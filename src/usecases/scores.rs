@@ -518,6 +518,17 @@ pub async fn submit(
 
     store_replay_and_publish(&ctx, args, score.score_id, user.user_id, modded_gamemode);
 
+    // Without leaderboards there is nothing to place the score on. Its performance does not count
+    // towards anything either, so it is only shown to the user and never too high to be legit.
+    if !beatmap.has_leaderboards() {
+        stats::update(&ctx, user.user_id, modded_gamemode, &update_stats).await?;
+        return Ok(ScoreSubmissionResult::EmptyCharts {
+            beatmap: Box::new(beatmap),
+            score_id: score.score_id,
+            performance: Some(score.performance),
+        });
+    }
+
     let mut restricted = !user.privileges.is_publicly_visible();
     let performance_autorestrict_cap =
         performance_caps::fetch_one(&ctx, modded_gamemode, sanitized_mods).await?;
