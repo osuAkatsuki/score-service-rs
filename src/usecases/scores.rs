@@ -23,7 +23,9 @@ use crate::models::osu::score_submission::{
 };
 use crate::repositories::{match_game_scores, scores};
 use crate::settings::AppSettings;
-use crate::usecases::{beatmaps, charts, first_places, performance_caps, replays, stats, users};
+use crate::usecases::{
+    beatmaps, charts, dans, first_places, performance_caps, replays, stats, users,
+};
 use tracing::{error, info, warn};
 
 pub async fn fetch_one(ctx: &RequestContext, score_id: i64) -> ServiceResult<Score> {
@@ -445,6 +447,10 @@ pub async fn submit(
         .await?;
         // The client submits the replay only once, so it is stored even though the score is worth nothing yet
         store_replay_and_publish(&ctx, args, score.score_id, user.user_id, modded_gamemode);
+        if user.privileges.is_publicly_visible() {
+            // Nothing can show it with these results, so the bot tells the player.
+            drop(dans::award(&ctx, &score));
+        }
         stats::update(&ctx, user.user_id, modded_gamemode, &update_stats).await?;
 
         return Ok(ScoreSubmissionResult::EmptyCharts {
@@ -532,6 +538,9 @@ pub async fn submit(
         users::restrict_user(&ctx, user.user_id, &reason).await?;
         restricted = true;
     }
+
+    // Restricted users do not earn any dans
+    let pending_dan = (!restricted).then(|| dans::award(&ctx, &score));
 
     // The leaderboards of vanilla modes are ordered by score, all others by performance
     let ranking_metric = |score: &Score| match modded_gamemode.mode_mod() {
@@ -658,9 +667,15 @@ pub async fn submit(
         ],
     };*/
 
+    let dan = match pending_dan {
+        Some(pending_dan) => pending_dan.for_results().await,
+        None => None,
+    };
+
     Ok(ScoreSubmissionResult::Charts(Box::new(SubmissionCharts {
         beatmap,
         achievements,
+        dan,
         score_id: score.score_id,
         beatmap_ranking: beatmap_ranking_chart,
         overall_ranking: overall_ranking_chart,
