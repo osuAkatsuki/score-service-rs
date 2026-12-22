@@ -468,7 +468,7 @@ pub async fn submit(
         stats::update(&ctx, user.user_id, modded_gamemode, &update_stats).await?;
 
         // Restricted users do not earn any dans
-        let dan = match user.privileges.is_publicly_visible() {
+        let dan = match user.privileges.is_publicly_visible() && beatmap.has_leaderboards() {
             true => dans::award(&ctx, &score).for_results().await,
             false => None,
         };
