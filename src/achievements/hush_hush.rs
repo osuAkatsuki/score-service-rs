@@ -80,7 +80,11 @@ pub fn stumbler(
     _star_rating: f32,
     _global_rank: Option<usize>,
 ) -> bool {
-    score.perfect_combo && score.accuracy.as_percent(score.mode.as_gamemode()) < 85.0
+    score.perfect_combo
+        && score
+            .accuracy
+            .as_percent(score.mode.as_gamemode(), score.mods)
+            < 85.0
 }
 
 pub fn jackpot(

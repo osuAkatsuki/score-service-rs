@@ -56,7 +56,7 @@ impl Accuracy {
         }
     }
 
-    pub fn as_percent(&self, mode: Gamemode) -> f32 {
+    pub fn as_percent(&self, mode: Gamemode, mods: Mods) -> f32 {
         let total_hits = self.total_hits(mode);
         if total_hits == 0 {
             return 0.0;
@@ -79,11 +79,17 @@ impl Accuracy {
                 100.0 * accuracy_sum as f32 / total_hits as f32
             }
             Gamemode::Mania => {
-                let accuracy_sum = (self.count_300 as u32 + self.count_geki as u32) * 300
+                // Only ScoreV2 tells a MAX from a 300
+                let max_value = match mods.contains(Mods::ScoreV2) {
+                    true => 305,
+                    false => 300,
+                };
+                let accuracy_sum = (self.count_geki as u32) * max_value
+                    + (self.count_300 as u32) * 300
                     + (self.count_katu as u32) * 200
                     + (self.count_100 as u32) * 100
                     + (self.count_50 as u32) * 50;
-                100.0 * accuracy_sum as f32 / (total_hits * 300) as f32
+                100.0 * accuracy_sum as f32 / (total_hits * max_value) as f32
             }
         }
     }
@@ -128,7 +134,7 @@ impl Accuracy {
         match mode {
             Gamemode::Standard | Gamemode::Taiko => self.std_taiko_grade(use_silver_grades),
             Gamemode::Catch => {
-                let accuracy = self.as_percent(mode);
+                let accuracy = self.as_percent(mode, mods);
                 if accuracy == 100.0 {
                     if use_silver_grades {
                         ScoreGrade::XH
@@ -152,7 +158,7 @@ impl Accuracy {
                 }
             }
             Gamemode::Mania => {
-                let accuracy = self.as_percent(mode);
+                let accuracy = self.as_percent(mode, mods);
                 if accuracy == 100.0 {
                     if use_silver_grades {
                         ScoreGrade::XH
@@ -211,7 +217,7 @@ mod tests {
             (Gamemode::Mania, 86.1333),
         ];
         for (mode, expected_percent) in expected {
-            let percent = accuracy.as_percent(mode);
+            let percent = accuracy.as_percent(mode, Mods::None);
             assert!(
                 (percent - expected_percent).abs() < 0.001,
                 "{mode:?}: {percent} != {expected_percent}"
@@ -222,7 +228,7 @@ mod tests {
     #[test]
     fn plays_without_any_hits_have_no_accuracy() {
         let accuracy = accuracy(0, 0, 0, 0, 0, 0);
-        assert_eq!(accuracy.as_percent(Gamemode::Standard), 0.0);
+        assert_eq!(accuracy.as_percent(Gamemode::Standard, Mods::None), 0.0);
         assert_eq!(
             accuracy.grade(Gamemode::Standard, Mods::None),
             ScoreGrade::D
@@ -272,5 +278,16 @@ mod tests {
 
         let catch = accuracy(300, 40, 50, 0, 3, 7);
         assert_eq!(catch.grade(Gamemode::Catch, Mods::None), ScoreGrade::A);
+    }
+
+    #[test]
+    fn score_v2_makes_mania_accuracy_stricter() {
+        let all_300s = accuracy(100, 0, 0, 0, 0, 0);
+        assert_eq!(all_300s.as_percent(Gamemode::Mania, Mods::None), 100.0);
+        let percent = all_300s.as_percent(Gamemode::Mania, Mods::ScoreV2);
+        assert!((percent - 98.3607).abs() < 0.001, "{percent}");
+
+        let all_maxes = accuracy(0, 0, 0, 100, 0, 0);
+        assert_eq!(all_maxes.as_percent(Gamemode::Mania, Mods::ScoreV2), 100.0);
     }
 }

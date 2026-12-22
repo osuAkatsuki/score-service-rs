@@ -67,7 +67,9 @@ pub async fn recalculate_weighted(
     let top_plays: Vec<_> = top_plays
         .iter()
         .map(|score| {
-            let accuracy = score.accuracy.as_percent(score.mode.as_gamemode());
+            let accuracy = score
+                .accuracy
+                .as_percent(score.mode.as_gamemode(), score.mods);
             (score.performance as f64, accuracy as f64)
         })
         .collect();

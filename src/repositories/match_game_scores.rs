@@ -19,7 +19,7 @@ pub async fn create(ctx: &RequestContext, args: CreateMatchGameScoreArgs) -> sql
         .bind(args.accuracy.count_geki)
         .bind(args.accuracy.count_katu)
         .bind(args.score)
-        .bind(args.accuracy.as_percent(args.mode))
+        .bind(args.accuracy.as_percent(args.mode, args.mods))
         .bind(args.max_combo)
         .bind(args.mods.bits())
         .bind(args.passed)

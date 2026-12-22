@@ -94,7 +94,8 @@ async fn award_now(
 
 fn is_good_enough(dan: &Dan, score: &Score) -> bool {
     !score.mods.has_any(DISALLOWED_MODS)
-        && score.accuracy.as_percent(Gamemode::Mania) >= f32::from(dan.min_accuracy)
+        && score.mods.contains(Mods::ScoreV2) == dan.needs_score_v2
+        && score.accuracy.as_percent(Gamemode::Mania, score.mods) >= f32::from(dan.min_accuracy)
 }
 
 async fn wait_for_finished_attempt(score: &Score) -> Option<FinishedDanAttempt> {
@@ -131,6 +132,64 @@ fn refusal_message(dan: &Dan, flaw: DanAttemptFlaw) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::entities::accuracy::Accuracy;
+    use crate::entities::scores::ScoreStatus;
+    use chrono::DateTime;
+
+    fn mania_score(mods: Mods, count_geki: u16, count_300: u16) -> Score {
+        Score {
+            score_id: 1,
+            user_id: 1001,
+            beatmap_md5: String::new(),
+            mode: ModdedGamemode::Mania,
+            score: 987_654,
+            max_combo: 1000,
+            perfect_combo: false,
+            mods,
+            accuracy: Accuracy {
+                count_300,
+                count_100: 0,
+                count_50: 0,
+                count_geki,
+                count_katu: 0,
+                count_miss: 20,
+            },
+            performance: 0.0,
+            status: ScoreStatus::Best,
+            score_md5: None,
+            created_at: DateTime::UNIX_EPOCH,
+        }
+    }
+
+    #[test]
+    fn a_dan_needs_its_own_kind_of_accuracy() {
+        let dan = |needs_score_v2| Dan {
+            id: 1,
+            ladder: "4k_ln".to_owned(),
+            level: 1,
+            name: "1st Dan".to_owned(),
+            min_accuracy: 97,
+            needs_score_v2,
+        };
+        for (needs_score_v2, mods, count_geki, count_300, expected) in [
+            (false, Mods::None, 0, 980, true),
+            (false, Mods::ScoreV2, 980, 0, false),
+            (true, Mods::None, 980, 0, false),
+            (true, Mods::ScoreV2, 980, 0, true),
+            // Too few MAXes for 97% with ScoreV2, but 98% without it
+            (true, Mods::ScoreV2, 0, 980, false),
+            (true, Mods::ScoreV2 | Mods::NoFail, 980, 0, false),
+        ] {
+            assert_eq!(
+                is_good_enough(
+                    &dan(needs_score_v2),
+                    &mania_score(mods, count_geki, count_300)
+                ),
+                expected,
+                "needs ScoreV2: {needs_score_v2}, {mods:?}, {count_geki} MAX, {count_300} 300s"
+            );
+        }
+    }
 
     #[test]
     fn unknown_flaws_dont_count_as_clean() {

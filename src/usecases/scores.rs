@@ -13,7 +13,7 @@ use crate::entities::scores::{
 };
 use crate::entities::stats::{Stats, UpdateStats};
 use crate::models::achievements::Achievement;
-use crate::models::beatmaps::RankedStatus;
+use crate::models::beatmaps::{ModsRanking, RankedStatus};
 use crate::models::osu::leaderboards::{
     FetchLeaderboardArgs, LeaderboardType, UserLeaderboardScoresView, UserLeaderboardView,
 };
@@ -313,7 +313,8 @@ pub async fn submit(
         _ = users::handle_pending_username_change(&task_ctx, user.user_id).await;
     });
     let mut beatmap = beatmaps::fetch_by_md5(&args.beatmap_md5).await?;
-    if !beatmap.are_mods_rankable(args.score.stats.mods) || !beatmap.has_leaderboards() {
+    let mods_ranking = beatmap.mods_ranking(args.score.stats.mods);
+    if mods_ranking == ModsRanking::Refused || !beatmap.has_leaderboards() {
         return Ok(ScoreSubmissionResult::Err(ScoreSubmissionError::Disallowed));
     }
 
@@ -413,21 +414,31 @@ pub async fn submit(
         return Ok(ScoreSubmissionResult::Ok);
     }
 
-    if args.score.stats.max_combo as u32 > old_stats.max_combo {
+    let is_ranked_pass = mods_ranking == ModsRanking::Ranked;
+    if is_ranked_pass && args.score.stats.max_combo as u32 > old_stats.max_combo {
         update_stats.update_max_combo(args.score.stats.max_combo);
     }
 
-    let performance = performance_service::calculate(performance_request(
-        beatmap.beatmap_id,
-        &beatmap.beatmap_md5,
-        &args.score.stats,
-        sanitized_mods,
-    ))
-    .await;
+    let performance = match is_ranked_pass {
+        true => performance_service::calculate(performance_request(
+            beatmap.beatmap_id,
+            &beatmap.beatmap_md5,
+            &args.score.stats,
+            sanitized_mods,
+        ))
+        .await
+        .ok(),
+        false => None,
+    };
 
     // Skip stats calculation if performance calc fails.
-    // The score is kept as a pass that is worth nothing until its performance is recalculated.
-    let Ok(performance) = performance else {
+    // The score is kept as a pass that is worth nothing until its performance is recalculated,
+    // which never happens to an unranked one.
+    let Some(performance) = performance else {
+        let status = match is_ranked_pass {
+            true => ScoreStatus::Completed,
+            false => ScoreStatus::Unranked,
+        };
         let score = scores::create(
             &ctx,
             CreateScoreArgs {
@@ -441,21 +452,23 @@ pub async fn submit(
                 mods: sanitized_mods,
                 performance: 0.0,
                 score_md5: &args.score.score_md5,
-                status: ScoreStatus::Completed,
+                status,
             },
         )
         .await?;
         // The client submits the replay only once, so it is stored even though the score is worth nothing yet
         store_replay_and_publish(&ctx, args, score.score_id, user.user_id, modded_gamemode);
-        if user.privileges.is_publicly_visible() {
-            // Nothing can show it with these results, so the bot tells the player.
-            drop(dans::award(&ctx, &score));
-        }
         stats::update(&ctx, user.user_id, modded_gamemode, &update_stats).await?;
 
+        // Restricted users do not earn any dans
+        let dan = match user.privileges.is_publicly_visible() {
+            true => dans::award(&ctx, &score).for_results().await,
+            false => None,
+        };
         return Ok(ScoreSubmissionResult::EmptyCharts {
             beatmap: Box::new(beatmap),
             score_id: score.score_id,
+            dan,
         });
     };
     let personal_best =
@@ -816,7 +829,7 @@ fn performance_request<'a>(
         mode: stats.mode as _,
         mods: mods.bits(),
         max_combo: stats.max_combo as _,
-        accuracy: hits.as_percent(stats.mode),
+        accuracy: hits.as_percent(stats.mode, mods),
         miss_count: hits.count_miss as _,
         hits: Some(SubmittedHits {
             count_300: hits.count_300.into(),

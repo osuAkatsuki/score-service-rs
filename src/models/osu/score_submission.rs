@@ -114,6 +114,7 @@ pub enum ScoreSubmissionResult {
     EmptyCharts {
         beatmap: Box<Beatmap>,
         score_id: i64,
+        dan: Option<Dan>,
     },
     Charts(Box<SubmissionCharts>),
 }
@@ -150,13 +151,19 @@ impl ScoreSubmissionResult {
         match self {
             ScoreSubmissionResult::Ok => ScoreSubmissionError::Disallowed.osu_format().to_owned(),
             ScoreSubmissionResult::Err(e) => e.osu_format().to_owned(),
-            ScoreSubmissionResult::EmptyCharts { beatmap, score_id } => {
+            ScoreSubmissionResult::EmptyCharts {
+                beatmap,
+                score_id,
+                dan,
+            } => {
+                let dan_fmt = dan.as_ref().map(Dan::osu_format).unwrap_or_default();
                 // The client only insists on the beatmap info.
                 // Beatmap Ranking is there to show a tooltip on the pp amount.
                 // Overall Ranking is there for the score id.
                 format!(
                     "{}\nchartId:beatmap|chartName:Beatmap Ranking|rankBefore:0|ppBefore:|ppAfter:\n\
-                    chartId:overall|chartName:Overall Ranking|onlineScoreId:{score_id}",
+                    chartId:overall|chartName:Overall Ranking|onlineScoreId:{score_id}\
+                    |achievements-new:{dan_fmt}",
                     beatmap.osu_format()
                 )
             }
@@ -845,12 +852,13 @@ mod tests {
         let result = ScoreSubmissionResult::EmptyCharts {
             beatmap: Box::new(beatmap()),
             score_id: 1001,
+            dan: None,
         };
 
         let expected = "beatmapId:75|beatmapSetId:1|beatmapPlaycount:10|beatmapPasscount:5\
             |approvedDate:2023-11-14 22:13:20\n\
             chartId:beatmap|chartName:Beatmap Ranking|rankBefore:0|ppBefore:|ppAfter:\n\
-            chartId:overall|chartName:Overall Ranking|onlineScoreId:1001";
+            chartId:overall|chartName:Overall Ranking|onlineScoreId:1001|achievements-new:";
         assert_eq!(result.osu_format(), expected);
     }
 
@@ -888,6 +896,7 @@ mod tests {
                 level: 10,
                 name: "7th Dan".to_owned(),
                 min_accuracy: 96,
+                needs_score_v2: false,
             }),
         }));
 
