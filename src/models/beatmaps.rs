@@ -118,6 +118,10 @@ impl Beatmap {
     const RANKED_STATUSES: &'static [RankedStatus] =
         &[RankedStatus::Ranked, RankedStatus::Approved];
 
+    pub fn can_submit(&self) -> bool {
+        self.status != RankedStatus::NotSubmitted && self.status != RankedStatus::UpdateAvailable
+    }
+
     pub fn has_leaderboards(&self) -> bool {
         Self::LEADERBOARD_STATUSES.contains(&self.status)
     }

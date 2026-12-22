@@ -311,7 +311,7 @@ pub async fn submit(
         _ = users::handle_pending_username_change(&task_ctx, user.user_id).await;
     });
     let mut beatmap = beatmaps::fetch_by_md5(&args.beatmap_md5).await?;
-    if !beatmap.are_mods_rankable(args.score.stats.mods) || !beatmap.has_leaderboards() {
+    if !beatmap.are_mods_rankable(args.score.stats.mods) || !beatmap.can_submit() {
         return Ok(ScoreSubmissionResult::Err(ScoreSubmissionError::Disallowed));
     }
 
