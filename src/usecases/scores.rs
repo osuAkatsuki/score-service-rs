@@ -314,7 +314,7 @@ pub async fn submit(
     });
     let mut beatmap = beatmaps::fetch_by_md5(&args.beatmap_md5).await?;
     let mods_ranking = beatmap.mods_ranking(args.score.stats.mods);
-    if mods_ranking == ModsRanking::Refused || !beatmap.has_leaderboards() {
+    if mods_ranking == ModsRanking::Refused || !beatmap.can_submit() {
         return Ok(ScoreSubmissionResult::Err(ScoreSubmissionError::Disallowed));
     }
 
@@ -375,13 +375,17 @@ pub async fn submit(
     let old_stats = stats::fetch_one(&ctx, user.user_id, modded_gamemode).await?;
     let mut update_stats = UpdateStats::default();
     update_stats.increment_play_count();
-    update_stats.increment_total_hits(
-        args.score
-            .stats
-            .accuracy
-            .successful_hits(args.score.stats.mode),
-    );
-    update_stats.increment_total_score(args.score.stats.score);
+    // Anyone can upload a beatmap that is easy to farm these on, so they only count on beatmaps
+    // that made it to a leaderboard
+    if beatmap.has_leaderboards() {
+        update_stats.increment_total_hits(
+            args.score
+                .stats
+                .accuracy
+                .successful_hits(args.score.stats.mode),
+        );
+        update_stats.increment_total_score(args.score.stats.score);
+    }
     // TODO: calculate playtime properly
     let score_time_secs = args.score_time / 1000;
     // if quit || failed => (beatmap.hit_length - (beatmap.total_length - score_time_secs)) / time_multiplier
@@ -415,7 +419,10 @@ pub async fn submit(
     }
 
     let is_ranked_pass = mods_ranking == ModsRanking::Ranked;
-    if is_ranked_pass && args.score.stats.max_combo as u32 > old_stats.max_combo {
+    if is_ranked_pass
+        && beatmap.has_leaderboards()
+        && args.score.stats.max_combo as u32 > old_stats.max_combo
+    {
         update_stats.update_max_combo(args.score.stats.max_combo);
     }
 
@@ -468,6 +475,7 @@ pub async fn submit(
         return Ok(ScoreSubmissionResult::EmptyCharts {
             beatmap: Box::new(beatmap),
             score_id: score.score_id,
+            performance: None,
             dan,
         });
     };
@@ -535,6 +543,18 @@ pub async fn submit(
     );
 
     store_replay_and_publish(&ctx, args, score.score_id, user.user_id, modded_gamemode);
+
+    // Without leaderboards there is nothing to place the score on. Its performance does not count
+    // towards anything either, so it is only shown to the user and never too high to be legit.
+    if !beatmap.has_leaderboards() {
+        stats::update(&ctx, user.user_id, modded_gamemode, &update_stats).await?;
+        return Ok(ScoreSubmissionResult::EmptyCharts {
+            beatmap: Box::new(beatmap),
+            score_id: score.score_id,
+            performance: Some(score.performance),
+            dan: None,
+        });
+    }
 
     let mut restricted = !user.privileges.is_publicly_visible();
     let performance_autorestrict_cap =
