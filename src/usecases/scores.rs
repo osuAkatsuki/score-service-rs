@@ -372,13 +372,17 @@ pub async fn submit(
     let old_stats = stats::fetch_one(&ctx, user.user_id, modded_gamemode).await?;
     let mut update_stats = UpdateStats::default();
     update_stats.increment_play_count();
-    update_stats.increment_total_hits(
-        args.score
-            .stats
-            .accuracy
-            .successful_hits(args.score.stats.mode),
-    );
-    update_stats.increment_total_score(args.score.stats.score);
+    // Anyone can upload a beatmap that is easy to farm these on, so they only count on beatmaps
+    // that made it to a leaderboard
+    if beatmap.has_leaderboards() {
+        update_stats.increment_total_hits(
+            args.score
+                .stats
+                .accuracy
+                .successful_hits(args.score.stats.mode),
+        );
+        update_stats.increment_total_score(args.score.stats.score);
+    }
     // TODO: calculate playtime properly
     let score_time_secs = args.score_time / 1000;
     // if quit || failed => (beatmap.hit_length - (beatmap.total_length - score_time_secs)) / time_multiplier
@@ -411,7 +415,7 @@ pub async fn submit(
         return Ok(ScoreSubmissionResult::Ok);
     }
 
-    if args.score.stats.max_combo as u32 > old_stats.max_combo {
+    if beatmap.has_leaderboards() && args.score.stats.max_combo as u32 > old_stats.max_combo {
         update_stats.update_max_combo(args.score.stats.max_combo);
     }
 
