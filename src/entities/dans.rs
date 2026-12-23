@@ -30,7 +30,7 @@ impl Dan {
 /// What bancho-service's bot saw when it spectated a player to the end of a dan course.
 #[derive(Debug, Deserialize)]
 pub struct FinishedDanAttempt {
-    pub total_score: i32,
+    pub total_score: i64,
     /// Why it doesn't count, if it doesn't.
     pub flaw: Option<DanAttemptFlaw>,
     /// Whether the bot told the player about the flaw while they were still playing.

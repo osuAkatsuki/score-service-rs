@@ -1,3 +1,4 @@
+use crate::common::osu::format_total_score;
 use crate::entities::accuracy::Accuracy;
 use crate::entities::mode::{Gamemode, ModdedGamemode};
 use crate::entities::mods::Mods;
@@ -47,7 +48,7 @@ pub struct Score {
     pub user_id: i64,
     pub beatmap_md5: String,
     pub mode: ModdedGamemode,
-    pub score: i32,
+    pub score: i64,
     pub max_combo: i32,
     pub perfect_combo: bool,
     pub mods: Mods,
@@ -62,7 +63,7 @@ pub struct CreateScoreArgs<'a> {
     pub user_id: i64,
     pub beatmap_md5: &'a str,
     pub mode: ModdedGamemode,
-    pub score: i32,
+    pub score: i64,
     pub accuracy: Accuracy,
     pub max_combo: u16,
     pub perfect_combo: bool,
@@ -80,7 +81,7 @@ pub struct LeaderboardScore {
     pub clan_tag: Option<String>,
     pub score_id: i64,
     pub user_id: i64,
-    pub score: i32,
+    pub score: i64,
     pub max_combo: i32,
     pub perfect_combo: bool,
     pub mods: Mods,
@@ -91,7 +92,7 @@ pub struct LeaderboardScore {
 
 pub enum ScoreRankingMetric {
     Performance(f32),
-    Score(i32),
+    Score(i64),
 }
 
 pub enum LeaderboardFilter<'a> {
@@ -134,7 +135,7 @@ impl LeaderboardScore {
         };
         let display_score = match display_pp_as_score {
             true => self.performance as i32,
-            false => self.score,
+            false => format_total_score(self.score),
         };
         format!(
             "{}|{score_username}|{display_score}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|1",
@@ -171,14 +172,14 @@ impl Encode<'_, MySql> for ScoreRankingMetric {
     ) -> Result<IsNull, BoxDynError> {
         match self {
             Self::Performance(v) => <f32 as Encode<MySql>>::encode_by_ref(v, buf),
-            Self::Score(v) => <i32 as Encode<MySql>>::encode_by_ref(v, buf),
+            Self::Score(v) => <i64 as Encode<MySql>>::encode_by_ref(v, buf),
         }
     }
 
     fn produces(&self) -> Option<<MySql as Database>::TypeInfo> {
         match self {
             ScoreRankingMetric::Performance(_) => Some(<f32 as Type<MySql>>::type_info()),
-            ScoreRankingMetric::Score(_) => Some(<i32 as Type<MySql>>::type_info()),
+            ScoreRankingMetric::Score(_) => Some(<i64 as Type<MySql>>::type_info()),
         }
     }
 }
@@ -282,7 +283,7 @@ struct RawScore {
     pub beatmap_md5: String,
     #[sqlx(rename = "userid")]
     pub user_id: i64,
-    pub score: i32,
+    pub score: i64,
     pub max_combo: i32,
     pub full_combo: bool,
     pub mods: i32,
@@ -312,7 +313,7 @@ struct RawLeaderboardScore {
     pub clan_tag: Option<String>,
     pub score_id: i64,
     pub user_id: i64,
-    pub score: i32,
+    pub score: i64,
     pub max_combo: i32,
     pub full_combo: bool,
     pub mods: i32,

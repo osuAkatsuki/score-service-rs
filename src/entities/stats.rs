@@ -30,9 +30,9 @@ pub struct Stats {
 pub struct UpdateStats {
     pub increment_playcount: bool,
     pub increment_total_hits: Option<u32>,
-    pub increment_total_score: Option<i32>,
+    pub increment_total_score: Option<i64>,
     pub increment_playtime: Option<i32>,
-    pub ranked_score_change: Option<i32>,
+    pub ranked_score_change: Option<i64>,
     pub increment_grade: Option<ScoreGrade>,
     pub decrement_grade: Option<ScoreGrade>,
     pub max_combo: Option<u16>,
@@ -50,7 +50,7 @@ impl UpdateStats {
         self.increment_total_hits = Some(total_hits);
     }
 
-    pub fn increment_total_score(&mut self, total_score: i32) {
+    pub fn increment_total_score(&mut self, total_score: i64) {
         self.increment_total_score = Some(total_score);
     }
 
@@ -58,7 +58,7 @@ impl UpdateStats {
         self.increment_playtime = Some(playtime);
     }
 
-    pub fn adjust_ranked_score(&mut self, ranked_score_change: i32) {
+    pub fn adjust_ranked_score(&mut self, ranked_score_change: i64) {
         self.ranked_score_change = Some(ranked_score_change);
     }
 
@@ -100,7 +100,7 @@ impl UpdateStats {
         if let Some(incr_total_score) = self.increment_total_score {
             new_stats.total_score = new_stats
                 .total_score
-                .saturating_add_signed(incr_total_score as _);
+                .saturating_add_signed(incr_total_score);
         }
 
         if let Some(incr_playtime) = self.increment_playtime {
@@ -110,7 +110,7 @@ impl UpdateStats {
         if let Some(ranked_score_change) = self.ranked_score_change {
             new_stats.ranked_score = new_stats
                 .ranked_score
-                .saturating_add_signed(ranked_score_change as _);
+                .saturating_add_signed(ranked_score_change);
         }
 
         if let Some(incr_grade) = self.increment_grade {

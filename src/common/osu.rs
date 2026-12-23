@@ -22,6 +22,11 @@ pub fn deserialize_bool<'de, D: Deserializer<'de>>(deserializer: D) -> Result<bo
     }
 }
 
+/// A total score as osu!'s formats hold it: 32-bit, so a higher one becomes the highest they can hold.
+pub fn format_total_score(score: i64) -> i32 {
+    score.clamp(i32::MIN.into(), i32::MAX.into()) as i32
+}
+
 /// Lists of the osu! client have one item per line
 pub fn join_lines<T: Display>(items: &[T]) -> String {
     items
