@@ -192,4 +192,15 @@ mod tests {
         assert_eq!(stats.a_count, 0);
         assert_eq!(stats.s_count, 1);
     }
+
+    #[test]
+    fn scores_over_the_32_bit_limit_count_in_full() {
+        let mut update = UpdateStats::default();
+        update.increment_total_score(5_000_000_000);
+        update.adjust_ranked_score(4_000_000_000);
+
+        let stats = update.apply(&Stats::default());
+        assert_eq!(stats.total_score, 5_000_000_000);
+        assert_eq!(stats.ranked_score, 4_000_000_000);
+    }
 }
