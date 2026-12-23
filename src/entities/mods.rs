@@ -96,6 +96,17 @@ impl Mods {
         self.intersects(mods)
     }
 
+    /// How much faster than normal the song plays.
+    pub fn speed(&self) -> f32 {
+        if self.has_any(Mods::Doubletime | Mods::Nightcore) {
+            1.5
+        } else if self.contains(Mods::Halftime) {
+            0.75
+        } else {
+            1.0
+        }
+    }
+
     pub fn is_illegal_combination(&self) -> bool {
         self.has_all(Mods::Relax | Mods::Autopilot)
             || self.has_all(Mods::Easy | Mods::HardRock)
