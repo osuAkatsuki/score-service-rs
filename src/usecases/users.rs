@@ -4,7 +4,7 @@ use crate::common::error::{AppError, ServiceResult, unexpected};
 use crate::common::website;
 use crate::entities::mode::ModdedGamemode;
 use crate::models::users::User;
-use crate::repositories::{stats, users};
+use crate::repositories::users;
 use crate::usecases::wrong_passwords;
 use std::collections::HashSet;
 use tracing::{error, info};
@@ -89,9 +89,6 @@ pub async fn restrict_user(ctx: &RequestContext, user_id: i64, reason: &str) -> 
     }
     users::create_restriction_log(ctx, user_id).await?;
     users::publish_ban_event(ctx, user_id).await?;
-
-    let country = users::fetch_country(ctx, user_id).await?;
-    stats::remove_from_leaderboards(ctx, user_id, &country).await?;
     info!(user_id, reason, "User has been restricted");
 
     let task_reason = reason.to_owned();

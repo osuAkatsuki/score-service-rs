@@ -94,13 +94,6 @@ pub async fn fetch_username(ctx: &RequestContext, user_id: i64) -> sqlx::Result<
         .await
 }
 
-pub async fn fetch_country(ctx: &RequestContext, user_id: i64) -> sqlx::Result<String> {
-    sqlx::query_scalar("SELECT country FROM users WHERE id = ?")
-        .bind(user_id)
-        .fetch_one(&ctx.db)
-        .await
-}
-
 pub async fn publish_ban_event(ctx: &RequestContext, user_id: i64) -> anyhow::Result<()> {
     let mut redis = ctx.redis.get().await?;
     let _: () = redis.publish("peppy:ban", user_id.to_string()).await?;
