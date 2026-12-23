@@ -168,7 +168,7 @@ mod tests {
             username: username.to_owned(),
             clan_tag: clan_tag.map(str::to_owned),
             score_id: 1000 + rank,
-            score: 1_000_000 - rank as i32,
+            score: 1_000_000 - rank,
             max_combo: 314,
             perfect_combo: true,
             mods: Mods::Hidden | Mods::Doubletime,
@@ -260,6 +260,19 @@ mod tests {
             1001|[OSU] peppy|999999|314|1|3|190|0|2|20|1|72|1000|1|1700000000|1\n\
             1002|cmyui|999998|314|1|3|190|0|2|20|1|72|1001|2|1700000000|1";
         assert_eq!(view.osu_format(), expected);
+    }
+
+    #[test]
+    fn scores_over_the_32_bit_limit_show_as_the_highest_osu_can_hold() {
+        let line = |total_score| {
+            let score = LeaderboardScore {
+                score: total_score,
+                ..score(1, 1000, "peppy", None)
+            };
+            score.osu_format(false, false)
+        };
+
+        assert!(line(5_000_000_000).starts_with("1001|peppy|2147483647|"));
     }
 
     #[test]

@@ -372,6 +372,7 @@ pub async fn submit(
         .await;
     });
 
+    let total_score = i64::from(args.score.stats.score);
     let old_stats = stats::fetch_one(&ctx, user.user_id, modded_gamemode).await?;
     let mut update_stats = UpdateStats::default();
     update_stats.increment_play_count();
@@ -384,7 +385,7 @@ pub async fn submit(
                 .accuracy
                 .successful_hits(args.score.stats.mode),
         );
-        update_stats.increment_total_score(args.score.stats.score);
+        update_stats.increment_total_score(total_score);
     }
     // TODO: calculate playtime properly
     let score_time_secs = args.score_time / 1000;
@@ -403,7 +404,7 @@ pub async fn submit(
                 user_id: user.user_id,
                 beatmap_md5: &beatmap.beatmap_md5,
                 mode: modded_gamemode,
-                score: args.score.stats.score,
+                score: total_score,
                 accuracy: args.score.stats.accuracy,
                 max_combo: args.score.stats.max_combo,
                 perfect_combo: args.score.stats.perfect_combo,
@@ -452,7 +453,7 @@ pub async fn submit(
                 user_id: user.user_id,
                 beatmap_md5: &beatmap.beatmap_md5,
                 mode: modded_gamemode,
-                score: args.score.stats.score,
+                score: total_score,
                 accuracy: args.score.stats.accuracy,
                 max_combo: args.score.stats.max_combo,
                 perfect_combo: args.score.stats.perfect_combo,
@@ -492,19 +493,19 @@ pub async fn submit(
     let status = match &personal_best {
         None => {
             if is_ranked {
-                update_stats.adjust_ranked_score(args.score.stats.score);
+                update_stats.adjust_ranked_score(total_score);
                 update_stats.increment_grade(calculated_grade);
             }
             ScoreStatus::Best
         }
         Some(pb)
             if pb.performance < performance.pp
-                || (pb.performance == performance.pp && pb.score < args.score.stats.score) =>
+                || (pb.performance == performance.pp && pb.score < total_score) =>
         {
             scores::set_to_completed(&ctx, pb.score_id, modded_gamemode).await?;
             let pb_calculated_grade = pb.accuracy.grade(pb.mode.as_gamemode(), pb.mods);
             if is_ranked {
-                let ranked_score_change = args.score.stats.score - pb.score;
+                let ranked_score_change = total_score - pb.score;
                 update_stats.adjust_ranked_score(ranked_score_change);
             }
             if is_ranked && calculated_grade != pb_calculated_grade {
@@ -522,7 +523,7 @@ pub async fn submit(
             user_id: user.user_id,
             beatmap_md5: &beatmap.beatmap_md5,
             mode: modded_gamemode,
-            score: args.score.stats.score,
+            score: total_score,
             accuracy: args.score.stats.accuracy,
             max_combo: args.score.stats.max_combo,
             perfect_combo: args.score.stats.perfect_combo,
@@ -871,7 +872,7 @@ fn performance_request<'a>(
             count_50: hits.count_50.into(),
             count_geki: hits.count_geki.into(),
             count_katu: hits.count_katu.into(),
-            total_score: stats.score,
+            total_score: stats.score.into(),
         }),
     }
 }

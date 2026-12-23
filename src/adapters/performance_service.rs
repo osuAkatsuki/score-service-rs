@@ -33,7 +33,7 @@ pub struct SubmittedHits {
     pub count_50: i32,
     pub count_geki: i32,
     pub count_katu: i32,
-    pub total_score: i32,
+    pub total_score: i64,
 }
 
 #[derive(Deserialize, Copy, Clone)]
