@@ -11,5 +11,6 @@ pub mod scores;
 pub mod screenshots;
 pub mod seasonal_backgrounds;
 pub mod stats;
+pub mod touch_players;
 pub mod users;
 pub mod wrong_passwords;

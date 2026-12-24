@@ -351,4 +351,6 @@ pub struct SubmissionEvent<'a> {
     pub osu_auth_token: Option<&'a str>,
     pub mode_vn: u8,
     pub relax: u8,
+    /// Whether osu! left out the TD mod and the play got it here
+    pub is_touch_device_added: bool,
 }

@@ -24,7 +24,7 @@ use crate::models::osu::score_submission::{
 use crate::repositories::{match_game_scores, scores};
 use crate::settings::AppSettings;
 use crate::usecases::{
-    beatmaps, charts, dans, first_places, performance_caps, replays, stats, users,
+    beatmaps, charts, dans, first_places, performance_caps, replays, stats, touch_device, users,
 };
 use tracing::{error, info, warn};
 
@@ -341,6 +341,22 @@ pub async fn submit(
         return Ok(ScoreSubmissionResult::Ok);
     }
 
+    let is_ranked_pass =
+        args.score.stats.passed && !args.quit && mods_ranking == ModsRanking::Ranked;
+    let is_touch_device_added = is_ranked_pass
+        && touch_device::is_missing(
+            &ctx,
+            user.user_id,
+            modded_gamemode,
+            sanitized_mods,
+            args.replay_data.as_ref(),
+        )
+        .await;
+    let sanitized_mods = match is_touch_device_added {
+        true => sanitized_mods | Mods::TouchDevice,
+        false => sanitized_mods,
+    };
+
     // The counts the client gets to see include this play
     beatmap.playcount += 1;
     beatmap.passcount += args.score.stats.passed as i64;
@@ -415,7 +431,6 @@ pub async fn submit(
         return Ok(ScoreSubmissionResult::Ok);
     }
 
-    let is_ranked_pass = mods_ranking == ModsRanking::Ranked;
     if is_ranked_pass
         && beatmap.has_leaderboards()
         && args.score.stats.max_combo as u32 > old_stats.max_combo
@@ -461,7 +476,14 @@ pub async fn submit(
         )
         .await?;
         // The client submits the replay only once, so it is stored even though the score is worth nothing yet
-        store_replay_and_publish(&ctx, args, score.score_id, user.user_id, modded_gamemode);
+        store_replay_and_publish(
+            &ctx,
+            args,
+            score.score_id,
+            user.user_id,
+            modded_gamemode,
+            is_touch_device_added,
+        );
         stats::update(&ctx, user.user_id, modded_gamemode, &update_stats).await?;
 
         // Restricted users do not earn any dans
@@ -552,7 +574,14 @@ pub async fn submit(
         user.username,
     );
 
-    store_replay_and_publish(&ctx, args, score.score_id, user.user_id, modded_gamemode);
+    store_replay_and_publish(
+        &ctx,
+        args,
+        score.score_id,
+        user.user_id,
+        modded_gamemode,
+        is_touch_device_added,
+    );
 
     // Without leaderboards there is nothing to place the score on. Its performance does not count
     // towards anything either, so it is only shown to the user and never too high to be legit.
@@ -747,6 +776,7 @@ fn store_replay_and_publish(
     score_id: i64,
     user_id: i64,
     mode: ModdedGamemode,
+    is_touch_device_added: bool,
 ) {
     let event = SubmissionEvent {
         score_data: &args.event_data.score_data,
@@ -765,6 +795,7 @@ fn store_replay_and_publish(
         osu_auth_token: args.anticheat_token.as_deref(),
         mode_vn: mode.as_gamemode() as u8,
         relax: mode.mode_mod() as u8,
+        is_touch_device_added,
     };
     let event_payload = serde_json::to_string(&event);
 
