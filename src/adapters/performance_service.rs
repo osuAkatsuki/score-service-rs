@@ -43,6 +43,9 @@ pub struct PerformanceResult {
     pub pp: f32,
     pub ar: f32,
     pub od: f32,
+    /// The play's real total score, since osu! sends it wrapped to 32 bits.
+    /// Only known when the request had the play's own hits.
+    pub total_score: Option<i64>,
 }
 
 /// Calculates the performance of multiple scores at once.

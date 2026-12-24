@@ -372,7 +372,7 @@ pub async fn submit(
         .await;
     });
 
-    let total_score = i64::from(args.score.stats.score);
+    let sent_total_score = i64::from(args.score.stats.score);
     let old_stats = stats::fetch_one(&ctx, user.user_id, modded_gamemode).await?;
     let mut update_stats = UpdateStats::default();
     update_stats.increment_play_count();
@@ -385,7 +385,7 @@ pub async fn submit(
                 .accuracy
                 .successful_hits(args.score.stats.mode),
         );
-        update_stats.increment_total_score(total_score);
+        update_stats.increment_total_score(sent_total_score.max(0));
     }
     update_stats.increment_playtime(beatmap.playtime(args.score_time / 1000, sanitized_mods));
 
@@ -400,7 +400,7 @@ pub async fn submit(
                 user_id: user.user_id,
                 beatmap_md5: &beatmap.beatmap_md5,
                 mode: modded_gamemode,
-                score: total_score,
+                score: sent_total_score,
                 accuracy: args.score.stats.accuracy,
                 max_combo: args.score.stats.max_combo,
                 perfect_combo: args.score.stats.perfect_combo,
@@ -449,7 +449,7 @@ pub async fn submit(
                 user_id: user.user_id,
                 beatmap_md5: &beatmap.beatmap_md5,
                 mode: modded_gamemode,
-                score: total_score,
+                score: sent_total_score,
                 accuracy: args.score.stats.accuracy,
                 max_combo: args.score.stats.max_combo,
                 perfect_combo: args.score.stats.perfect_combo,
@@ -476,6 +476,19 @@ pub async fn submit(
             dan,
         });
     };
+    let total_score = performance.total_score.unwrap_or(sent_total_score);
+    if total_score < 0 {
+        // None of the scores it can stand for is close to what the play's hits and combo are worth
+        warn!(
+            user_id = user.user_id,
+            beatmap_id = beatmap.beatmap_id,
+            total_score,
+            "Counting a play with a negative total score as 0",
+        );
+    }
+    if beatmap.has_leaderboards() {
+        update_stats.increment_total_score(total_score.max(0));
+    }
     let personal_best =
         scores::fetch_user_best(&ctx, user.user_id, &beatmap.beatmap_md5, modded_gamemode).await?;
 
@@ -489,7 +502,7 @@ pub async fn submit(
     let status = match &personal_best {
         None => {
             if is_ranked {
-                update_stats.adjust_ranked_score(total_score);
+                update_stats.adjust_ranked_score(total_score.max(0));
                 update_stats.increment_grade(calculated_grade);
             }
             ScoreStatus::Best
@@ -501,7 +514,7 @@ pub async fn submit(
             scores::set_to_completed(&ctx, pb.score_id, modded_gamemode).await?;
             let pb_calculated_grade = pb.accuracy.grade(pb.mode.as_gamemode(), pb.mods);
             if is_ranked {
-                let ranked_score_change = total_score - pb.score;
+                let ranked_score_change = total_score.max(0) - pb.score.max(0);
                 update_stats.adjust_ranked_score(ranked_score_change);
             }
             if is_ranked && calculated_grade != pb_calculated_grade {
