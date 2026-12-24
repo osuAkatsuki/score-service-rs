@@ -1,3 +1,4 @@
+use crate::common::osu::format_total_score;
 use crate::entities::mode::Gamemode;
 use crate::entities::scores::Score;
 use crate::models::beatmaps::Beatmap;
@@ -65,7 +66,7 @@ fn encode(score: &Score, username: &str, replay: &[u8]) -> Vec<u8> {
     contents.extend(score.accuracy.count_geki.to_le_bytes());
     contents.extend(score.accuracy.count_katu.to_le_bytes());
     contents.extend(score.accuracy.count_miss.to_le_bytes());
-    contents.extend(score.score.to_le_bytes());
+    contents.extend(format_total_score(score.score).to_le_bytes());
     contents.extend((score.max_combo as u16).to_le_bytes());
     contents.push(score.perfect_combo as u8);
     contents.extend(score.mods.bits().to_le_bytes());
@@ -157,6 +158,19 @@ mod tests {
         write_string(&mut contents, "");
         write_string(&mut contents, "osu!");
         assert_eq!(contents, [0x00, 0x0b, 0x04, b'o', b's', b'u', b'!']);
+    }
+
+    #[test]
+    fn scores_over_the_32_bit_limit_keep_the_replay_file_readable() {
+        let header = |total_score| {
+            let score = Score {
+                score: total_score,
+                ..score()
+            };
+            encode(&score, "cmyui", &[])
+        };
+
+        assert_eq!(header(5_000_000_000), header(i32::MAX.into()));
     }
 
     #[test]
