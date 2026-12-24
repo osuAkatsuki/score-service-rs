@@ -159,23 +159,19 @@ impl Beatmap {
             + self.count_spinners.unwrap_or(0)
     }
 
-    /// How many seconds a player spent playing, without the intro and the breaks.
+    /// How many seconds of play time a play counts for: as on osu!, the time it took, but at most
+    /// the length of the beatmap.
+    /// <https://github.com/ppy/osu-queue-score-statistics/blob/1344328c6a9e8db36fcb8708195923b8a88976b5/osu.Server.Queues.ScoreStatisticsProcessor/Helpers/PlayValidityHelper.cs#L83-L101>
     ///
     /// `elapsed_seconds` is how long the client says the play took. It's real time, so Double Time
     /// makes it shorter, and it includes the intro, the breaks and any pauses.
-    pub fn playtime(&self, passed: bool, elapsed_seconds: i32, mods: Mods) -> i32 {
-        let speed = mods.speed();
-        let played = if passed {
-            self.hit_length as f32
-        } else {
-            // We don't know where the breaks are, so all of them count as over. That's too many
-            // for somebody who quits before one.
-            let intro_and_breaks = self.total_length - self.hit_length;
-            (elapsed_seconds as f32 * speed - intro_and_breaks as f32)
-                .min(self.hit_length as f32)
-                .max(0.0)
-        };
-        (played / speed).round() as i32
+    pub fn playtime(&self, elapsed_seconds: i32, mods: Mods) -> i32 {
+        // We could be more accurate than osu! by leaving out the intro and the breaks:
+        // - a pass: hit_length / speed
+        // - a fail or quit: elapsed_seconds - (total_length - hit_length) / speed, but at least 0
+        //   and at most what a pass counts for
+        let length = self.total_length as f32 / mods.speed();
+        elapsed_seconds.min(length as i32)
     }
 
     /// What becomes of a pass with these mods.
@@ -275,23 +271,22 @@ mod tests {
     }
 
     #[test]
-    fn playtime_leaves_out_the_intro_breaks_and_pauses() {
-        // 142 seconds of playing in 160 seconds of song
+    fn playtime_is_at_most_the_length_of_the_beatmap() {
+        // 160 seconds long
         let map = converted_map();
         let none = Mods::None;
         let double_time = Mods::Doubletime | Mods::Nightcore;
 
-        for (what, passed, elapsed_seconds, mods, expected) in [
-            ("a pass", true, 165, none, 142),
-            ("a pass with a pause", true, 900, none, 142),
-            ("a pass at 1.5x", true, 110, double_time, 95),
-            ("a pass at 0.75x", true, 220, Mods::Halftime, 189),
-            ("a quit", false, 100, none, 82),
-            ("a quit at 1.5x", false, 100, double_time, 88),
-            ("a quit in the intro", false, 5, none, 0),
-            ("a quit after a long pause", false, 900, none, 142),
+        for (what, elapsed_seconds, mods, expected) in [
+            ("a quit", 100, none, 100),
+            ("a pass with a skipped intro", 150, none, 150),
+            ("a long pause", 900, none, 160),
+            ("a quit at 1.5x", 100, double_time, 100),
+            ("a long pause at 1.5x", 900, double_time, 106),
+            ("a pass at 0.75x", 210, Mods::Halftime, 210),
+            ("a long pause at 0.75x", 900, Mods::Halftime, 213),
         ] {
-            let playtime = map.playtime(passed, elapsed_seconds, mods);
+            let playtime = map.playtime(elapsed_seconds, mods);
             assert_eq!(playtime, expected, "{what}");
         }
     }
