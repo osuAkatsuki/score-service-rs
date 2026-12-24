@@ -60,7 +60,10 @@ pub struct Beatmap {
     pub od: f32,
     pub mode: BeatmapGamemode,
     pub max_combo: i32,
+    /// Seconds from the first object to the last, without the breaks
     pub hit_length: i32,
+    /// Seconds from the start of the song to the last object
+    pub total_length: i32,
     pub bpm: i32,
     pub status: RankedStatus,
     pub status_frozen: bool,
@@ -92,6 +95,7 @@ impl From<AkatsukiBeatmap> for Beatmap {
             mode: BeatmapGamemode::from(value.mode),
             max_combo: value.max_combo,
             hit_length: value.hit_length,
+            total_length: value.total_length,
             bpm: value.bpm,
             status: RankedStatus::from(value.ranked),
             status_frozen: value.ranked_status_freezed,
@@ -153,6 +157,21 @@ impl Beatmap {
         self.count_circles.unwrap_or(0)
             + self.count_sliders.unwrap_or(0)
             + self.count_spinners.unwrap_or(0)
+    }
+
+    /// How many seconds of play time a play counts for: as on osu!, the time it took, but at most
+    /// the length of the beatmap.
+    /// <https://github.com/ppy/osu-queue-score-statistics/blob/1344328c6a9e8db36fcb8708195923b8a88976b5/osu.Server.Queues.ScoreStatisticsProcessor/Helpers/PlayValidityHelper.cs#L83-L101>
+    ///
+    /// `elapsed_seconds` is how long the client says the play took. It's real time, so Double Time
+    /// makes it shorter, and it includes the intro, the breaks and any pauses.
+    pub fn playtime(&self, elapsed_seconds: i32, mods: Mods) -> i32 {
+        // We could be more accurate than osu! by leaving out the intro and the breaks:
+        // - a pass: hit_length / speed
+        // - a fail or quit: elapsed_seconds - (total_length - hit_length) / speed, but at least 0
+        //   and at most what a pass counts for
+        let length = self.total_length as f32 / mods.speed();
+        elapsed_seconds.min(length as i32)
     }
 
     /// What becomes of a pass with these mods.
@@ -233,6 +252,7 @@ mod tests {
             mode: BeatmapGamemode::Any,
             max_combo: 314,
             hit_length: 142,
+            total_length: 160,
             bpm: 120,
             status: RankedStatus::Ranked,
             status_frozen: false,
@@ -247,6 +267,27 @@ mod tests {
             bancho_creator_id: None,
             bancho_creator_name: None,
             key_count: None,
+        }
+    }
+
+    #[test]
+    fn playtime_is_at_most_the_length_of_the_beatmap() {
+        // 160 seconds long
+        let map = converted_map();
+        let none = Mods::None;
+        let double_time = Mods::Doubletime | Mods::Nightcore;
+
+        for (what, elapsed_seconds, mods, expected) in [
+            ("a quit", 100, none, 100),
+            ("a pass with a skipped intro", 150, none, 150),
+            ("a long pause", 900, none, 160),
+            ("a quit at 1.5x", 100, double_time, 100),
+            ("a long pause at 1.5x", 900, double_time, 106),
+            ("a pass at 0.75x", 210, Mods::Halftime, 210),
+            ("a long pause at 0.75x", 900, Mods::Halftime, 213),
+        ] {
+            let playtime = map.playtime(elapsed_seconds, mods);
+            assert_eq!(playtime, expected, "{what}");
         }
     }
 

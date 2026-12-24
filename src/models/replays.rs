@@ -186,6 +186,7 @@ mod tests {
             mode: crate::models::beatmaps::BeatmapGamemode::Any,
             max_combo: 314,
             hit_length: 142,
+            total_length: 160,
             bpm: 120,
             status: crate::models::beatmaps::RankedStatus::Ranked,
             status_frozen: false,

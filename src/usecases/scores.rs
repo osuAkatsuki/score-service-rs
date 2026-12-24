@@ -387,11 +387,7 @@ pub async fn submit(
         );
         update_stats.increment_total_score(total_score);
     }
-    // TODO: calculate playtime properly
-    let score_time_secs = args.score_time / 1000;
-    // if quit || failed => (beatmap.hit_length - (beatmap.total_length - score_time_secs)) / time_multiplier
-    // else beatmap.hit_length / time_multiplier
-    update_stats.increment_playtime(score_time_secs);
+    update_stats.increment_playtime(beatmap.playtime(args.score_time / 1000, sanitized_mods));
 
     if args.quit || !args.score.stats.passed {
         let status = match args.quit {

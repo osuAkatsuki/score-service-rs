@@ -144,6 +144,7 @@ mod tests {
             mode: BeatmapGamemode::Any,
             max_combo: 314,
             hit_length: 142,
+            total_length: 160,
             bpm: 120,
             status: RankedStatus::Ranked,
             status_frozen: false,
