@@ -2,41 +2,40 @@ use crate::adapters::nachalo_konca;
 use crate::api::context::RequestContext;
 use crate::entities::mode::ModdedGamemode;
 use crate::entities::mods::Mods;
+use crate::entities::scores::TouchDetection;
 use crate::repositories::touch_players;
 use axum::body::Bytes;
 use tracing::{error, info};
 
-/// Whether a pass needs the TD mod that osu! did not give it: staff confirmed that the user plays on a touchscreen,
+/// Finds a pass that needs the TD mod that osu! did not give it: staff confirmed that the user plays on a touchscreen,
 /// and this play looks like it.
 ///
 /// Without an answer, the play is submitted as it is. performance-service gives it TD later, but until then its
 /// performance is too high, and may restrict the user.
-pub async fn is_missing(
+pub async fn detect_missing(
     ctx: &RequestContext,
     user_id: i64,
     mode: ModdedGamemode,
     mods: Mods,
     replay: Option<&Bytes>,
-) -> bool {
-    let Some(replay) = replay else {
-        return false;
-    };
+) -> Option<TouchDetection> {
+    let replay = replay?;
     if !can_be_missing(mode, mods) {
-        return false;
+        return None;
     }
 
-    match looks_like_touch(ctx, user_id, replay).await {
-        Ok(false) => false,
-        Ok(true) => {
+    match detect_of_touch_player(ctx, user_id, replay).await {
+        Ok(None) => None,
+        Ok(Some(detection)) => {
             info!(user_id, "Giving a play the TD mod that osu! left out");
-            true
+            Some(detection)
         }
         Err(e) => {
             error!(
                 user_id,
                 "Failed to find out whether a play needs the TD mod: {e:?}"
             );
-            false
+            None
         }
     }
 }
@@ -49,17 +48,15 @@ fn can_be_missing(mode: ModdedGamemode, mods: Mods) -> bool {
     ) && !mods.contains(Mods::TouchDevice)
 }
 
-async fn looks_like_touch(
+async fn detect_of_touch_player(
     ctx: &RequestContext,
     user_id: i64,
     replay: &Bytes,
-) -> anyhow::Result<bool> {
+) -> anyhow::Result<Option<TouchDetection>> {
     if !touch_players::is_confirmed(ctx, user_id).await? {
-        return Ok(false);
+        return Ok(None);
     }
-    Ok(nachalo_konca::is_touch(replay.clone())
-        .await?
-        .unwrap_or(false))
+    nachalo_konca::detect_touch(replay.clone()).await
 }
 
 #[cfg(test)]

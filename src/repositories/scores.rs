@@ -3,6 +3,7 @@ use crate::entities::mode::{GamemodeMod, ModdedGamemode};
 use crate::entities::scores::{
     CreateScoreArgs, LeaderboardFilter, LeaderboardScore, Score, ScoreRankingMetric,
 };
+use crate::repositories::touch_detections;
 use crate::settings::AppSettings;
 use chrono::Utc;
 use sqlx::Arguments;
@@ -21,6 +22,7 @@ pub async fn create(ctx: &RequestContext, args: CreateScoreArgs<'_>) -> sqlx::Re
         performance,
         score_md5,
         status,
+        touch_detection,
     } = args;
     let query = format!(
         r#"INSERT INTO {} (
@@ -33,6 +35,7 @@ pub async fn create(ctx: &RequestContext, args: CreateScoreArgs<'_>) -> sqlx::Re
     let now = Utc::now();
     let vn_mode = mode.as_gamemode();
     let accuracy_percent = accuracy.as_percent(vn_mode, mods);
+    let mut transaction = ctx.db.begin().await?;
     let query_result = sqlx::query(&query)
         .bind(beatmap_md5)
         .bind(user_id)
@@ -52,8 +55,14 @@ pub async fn create(ctx: &RequestContext, args: CreateScoreArgs<'_>) -> sqlx::Re
         .bind(accuracy_percent)
         .bind(performance)
         .bind(score_md5)
-        .execute(&ctx.db)
+        .execute(&mut *transaction)
         .await?;
+    let score_id = query_result.last_insert_id() as i64;
+    // Together with the score: without it, nothing would tell this TD from osu!'s own, and it could not be undone
+    if let Some(detection) = touch_detection {
+        touch_detections::create(&mut transaction, mode, score_id, detection).await?;
+    }
+    transaction.commit().await?;
 
     Ok(Score {
         mode,
@@ -64,7 +73,7 @@ pub async fn create(ctx: &RequestContext, args: CreateScoreArgs<'_>) -> sqlx::Re
         accuracy,
         performance,
         perfect_combo,
-        score_id: query_result.last_insert_id() as _,
+        score_id,
         beatmap_md5: beatmap_md5.to_owned(),
         max_combo: max_combo as _,
         score_md5: Some(score_md5.to_owned()),

@@ -1,3 +1,4 @@
+use crate::entities::scores::TouchDetection;
 use crate::settings::AppSettings;
 use axum::body::Bytes;
 use serde::Deserialize;
@@ -19,11 +20,13 @@ static CLIENT: LazyLock<reqwest::Client> = LazyLock::new(|| {
 #[derive(Deserialize)]
 struct TouchCheck {
     is_touch: bool,
+    rule_version: i32,
+    signs: i32,
 }
 
-/// Whether a replay, as the client submits it, looks like it was made on a touchscreen.
-/// None if nachalo-konca is not set up.
-pub async fn is_touch(replay: Bytes) -> anyhow::Result<Option<bool>> {
+/// Checks whether a replay, as the client submits it, looks like it was made on a touchscreen.
+/// None if it doesn't, or if nachalo-konca is not set up.
+pub async fn detect_touch(replay: Bytes) -> anyhow::Result<Option<TouchDetection>> {
     let Some(base_url) = &AppSettings::get().nachalo_konca_base_url else {
         return Ok(None);
     };
@@ -35,5 +38,8 @@ pub async fn is_touch(replay: Bytes) -> anyhow::Result<Option<bool>> {
         .error_for_status()?
         .json()
         .await?;
-    Ok(Some(check.is_touch))
+    Ok(check.is_touch.then_some(TouchDetection {
+        rule_version: check.rule_version,
+        signs: check.signs,
+    }))
 }

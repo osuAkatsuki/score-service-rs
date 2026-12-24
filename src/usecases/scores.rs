@@ -343,18 +343,22 @@ pub async fn submit(
 
     let is_ranked_pass =
         args.score.stats.passed && !args.quit && mods_ranking == ModsRanking::Ranked;
-    let is_touch_device_added = is_ranked_pass
-        && touch_device::is_missing(
-            &ctx,
-            user.user_id,
-            modded_gamemode,
-            sanitized_mods,
-            args.replay_data.as_ref(),
-        )
-        .await;
-    let sanitized_mods = match is_touch_device_added {
-        true => sanitized_mods | Mods::TouchDevice,
-        false => sanitized_mods,
+    let touch_detection = match is_ranked_pass {
+        true => {
+            touch_device::detect_missing(
+                &ctx,
+                user.user_id,
+                modded_gamemode,
+                sanitized_mods,
+                args.replay_data.as_ref(),
+            )
+            .await
+        }
+        false => None,
+    };
+    let sanitized_mods = match touch_detection {
+        Some(_) => sanitized_mods | Mods::TouchDevice,
+        None => sanitized_mods,
     };
 
     // The counts the client gets to see include this play
@@ -424,6 +428,7 @@ pub async fn submit(
                 performance: 0.0,
                 score_md5: &args.score.score_md5,
                 status,
+                touch_detection,
             },
         )
         .await?;
@@ -472,18 +477,12 @@ pub async fn submit(
                 performance: 0.0,
                 score_md5: &args.score.score_md5,
                 status,
+                touch_detection,
             },
         )
         .await?;
         // The client submits the replay only once, so it is stored even though the score is worth nothing yet
-        store_replay_and_publish(
-            &ctx,
-            args,
-            score.score_id,
-            user.user_id,
-            modded_gamemode,
-            is_touch_device_added,
-        );
+        store_replay_and_publish(&ctx, args, score.score_id, user.user_id, modded_gamemode);
         stats::update(&ctx, user.user_id, modded_gamemode, &update_stats).await?;
 
         // Restricted users do not earn any dans
@@ -562,6 +561,7 @@ pub async fn submit(
             performance: performance.pp,
             score_md5: &args.score.score_md5,
             status,
+            touch_detection,
         },
     )
     .await?;
@@ -574,14 +574,7 @@ pub async fn submit(
         user.username,
     );
 
-    store_replay_and_publish(
-        &ctx,
-        args,
-        score.score_id,
-        user.user_id,
-        modded_gamemode,
-        is_touch_device_added,
-    );
+    store_replay_and_publish(&ctx, args, score.score_id, user.user_id, modded_gamemode);
 
     // Without leaderboards there is nothing to place the score on. Its performance does not count
     // towards anything either, so it is only shown to the user and never too high to be legit.
@@ -776,7 +769,6 @@ fn store_replay_and_publish(
     score_id: i64,
     user_id: i64,
     mode: ModdedGamemode,
-    is_touch_device_added: bool,
 ) {
     let event = SubmissionEvent {
         score_data: &args.event_data.score_data,
@@ -795,7 +787,6 @@ fn store_replay_and_publish(
         osu_auth_token: args.anticheat_token.as_deref(),
         mode_vn: mode.as_gamemode() as u8,
         relax: mode.mode_mod() as u8,
-        is_touch_device_added,
     };
     let event_payload = serde_json::to_string(&event);
 
