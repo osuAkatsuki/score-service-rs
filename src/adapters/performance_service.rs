@@ -36,26 +36,16 @@ pub struct SubmittedHits {
     pub total_score: i64,
 }
 
-#[derive(Deserialize, Clone)]
+#[derive(Deserialize, Copy, Clone)]
 pub struct PerformanceResult {
     pub max_combo: i32,
     pub stars: f32,
     pub pp: f32,
     pub ar: f32,
     pub od: f32,
-    /// The total scores the play can really have, since osu! sends them wrapped to 32 bits.
-    /// Only known for vanilla osu!standard plays.
-    pub possible_total_scores: Option<Vec<i64>>,
-}
-
-impl PerformanceResult {
-    /// The play's real total score, or the one osu! sent when it can't be told.
-    pub fn total_score(&self, sent: i64) -> i64 {
-        match self.possible_total_scores.as_deref() {
-            Some([real]) => *real,
-            _ => sent,
-        }
-    }
+    /// The play's real total score, since osu! sends it wrapped to 32 bits.
+    /// Only known when the request had the play's own hits.
+    pub total_score: Option<i64>,
 }
 
 /// Calculates the performance of multiple scores at once.
@@ -77,13 +67,13 @@ pub async fn calculate_many(
 }
 
 pub async fn calculate(args: PerformanceRequest<'_>) -> ServiceResult<PerformanceResult> {
-    let mut results = calculate_many(&[args]).await?;
-    Ok(results.remove(0))
+    let results = calculate_many(&[args]).await?;
+    Ok(results[0])
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{PerformanceRequest, PerformanceResult, SubmittedHits};
+    use super::{PerformanceRequest, SubmittedHits};
     use serde_json::json;
 
     fn request(hits: Option<SubmittedHits>) -> serde_json::Value {
@@ -131,22 +121,5 @@ mod tests {
                 "accuracy": 98.5, "miss_count": 2,
             })
         );
-    }
-
-    #[test]
-    fn plays_get_their_real_total_score_when_there_is_only_one() {
-        let total_score = |possible_total_scores: serde_json::Value| {
-            let result: PerformanceResult = serde_json::from_value(json!({
-                "max_combo": 1, "stars": 1.0, "pp": 1.0, "ar": 9.0, "od": 8.0,
-                "possible_total_scores": possible_total_scores,
-            }))
-            .unwrap();
-            result.total_score(-1_883_561_163)
-        };
-
-        assert_eq!(total_score(json!([2_411_406_133_i64])), 2_411_406_133);
-        assert_eq!(total_score(json!([])), -1_883_561_163);
-        assert_eq!(total_score(json!([1, 2])), -1_883_561_163);
-        assert_eq!(total_score(json!(null)), -1_883_561_163);
     }
 }

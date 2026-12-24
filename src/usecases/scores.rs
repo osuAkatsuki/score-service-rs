@@ -480,9 +480,9 @@ pub async fn submit(
             dan,
         });
     };
-    let total_score = performance.total_score(sent_total_score);
+    let total_score = performance.total_score.unwrap_or(sent_total_score);
     if total_score < 0 {
-        // Its hits and combo can't have given this score, or can't tell what it was
+        // None of the scores it can stand for is close to what the play's hits and combo are worth
         warn!(
             user_id = user.user_id,
             beatmap_id = beatmap.beatmap_id,
