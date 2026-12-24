@@ -171,7 +171,8 @@ impl Beatmap {
         // - a fail or quit: elapsed_seconds - (total_length - hit_length) / speed, but at least 0
         //   and at most what a pass counts for
         let length = self.total_length as f32 / mods.speed();
-        elapsed_seconds.min(length as i32)
+        // A modified client can send a negative time
+        elapsed_seconds.min(length as i32).max(0)
     }
 
     /// What becomes of a pass with these mods.
@@ -285,6 +286,7 @@ mod tests {
             ("a long pause at 1.5x", 900, double_time, 106),
             ("a pass at 0.75x", 210, Mods::Halftime, 210),
             ("a long pause at 0.75x", 900, Mods::Halftime, 213),
+            ("a negative time", -100, none, 0),
         ] {
             let playtime = map.playtime(elapsed_seconds, mods);
             assert_eq!(playtime, expected, "{what}");
