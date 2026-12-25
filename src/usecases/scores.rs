@@ -24,7 +24,7 @@ use crate::models::osu::score_submission::{
 use crate::repositories::{match_game_scores, scores};
 use crate::settings::AppSettings;
 use crate::usecases::{
-    beatmaps, charts, dans, first_places, performance_caps, replays, stats, users,
+    beatmaps, charts, dans, first_places, performance_caps, replays, stats, touch_device, users,
 };
 use tracing::{error, info, warn};
 
@@ -341,6 +341,26 @@ pub async fn submit(
         return Ok(ScoreSubmissionResult::Ok);
     }
 
+    let is_ranked_pass =
+        args.score.stats.passed && !args.quit && mods_ranking == ModsRanking::Ranked;
+    let touch_detection = match is_ranked_pass {
+        true => {
+            touch_device::detect_missing(
+                &ctx,
+                user.user_id,
+                modded_gamemode,
+                sanitized_mods,
+                args.replay_data.as_ref(),
+            )
+            .await
+        }
+        false => None,
+    };
+    let sanitized_mods = match touch_detection {
+        Some(_) => sanitized_mods | Mods::TouchDevice,
+        None => sanitized_mods,
+    };
+
     // The counts the client gets to see include this play
     beatmap.playcount += 1;
     beatmap.passcount += args.score.stats.passed as i64;
@@ -408,6 +428,7 @@ pub async fn submit(
                 performance: 0.0,
                 score_md5: &args.score.score_md5,
                 status,
+                touch_detection,
             },
         )
         .await?;
@@ -415,7 +436,6 @@ pub async fn submit(
         return Ok(ScoreSubmissionResult::Ok);
     }
 
-    let is_ranked_pass = mods_ranking == ModsRanking::Ranked;
     if is_ranked_pass
         && beatmap.has_leaderboards()
         && args.score.stats.max_combo as u32 > old_stats.max_combo
@@ -457,6 +477,7 @@ pub async fn submit(
                 performance: 0.0,
                 score_md5: &args.score.score_md5,
                 status,
+                touch_detection,
             },
         )
         .await?;
@@ -540,6 +561,7 @@ pub async fn submit(
             performance: performance.pp,
             score_md5: &args.score.score_md5,
             status,
+            touch_detection,
         },
     )
     .await?;

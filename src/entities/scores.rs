@@ -71,6 +71,17 @@ pub struct CreateScoreArgs<'a> {
     pub performance: f32,
     pub score_md5: &'a str,
     pub status: ScoreStatus,
+    /// Why `mods` have a TD mod that osu! left out
+    pub touch_detection: Option<TouchDetection>,
+}
+
+/// What nachalo-konca says about a play that looks like it was made on a touchscreen.
+#[derive(Debug, Clone, Copy)]
+pub struct TouchDetection {
+    /// Which version of its rule it used
+    pub rule_version: i32,
+    /// How many signs of touch the play has
+    pub signs: i32,
 }
 
 #[derive(Clone)]
