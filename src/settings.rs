@@ -41,6 +41,8 @@ pub struct AppSettings {
     pub bancho_service_base_url: String,
     pub beatmaps_service_base_url: String,
     pub performance_service_base_url: String,
+    /// Without it, touch plays only get the TD mod after they are submitted
+    pub nachalo_konca_base_url: Option<String>,
 
     pub frontend_base_url: String,
     pub discord_logs_webhook_url: Option<String>,
@@ -95,6 +97,7 @@ impl AppSettings {
         let bancho_service_base_url = env::var("BANCHO_SERVICE_BASE_URL")?;
         let beatmaps_service_base_url = env::var("BEATMAPS_SERVICE_BASE_URL")?;
         let performance_service_base_url = env::var("PERFORMANCE_SERVICE_BASE_URL")?;
+        let nachalo_konca_base_url = optional_var("NACHALO_KONCA_BASE_URL");
         let frontend_base_url = env::var("FRONTEND_URL")?;
         let discord_logs_webhook_url = optional_var("DISCORD_LOGS_WEBHOOK_URL");
         let discord_ac_logs_webhook_url = optional_var("DISCORD_AC_LOGS_WEBHOOK_URL");
@@ -135,6 +138,7 @@ impl AppSettings {
             bancho_service_base_url,
             beatmaps_service_base_url,
             performance_service_base_url,
+            nachalo_konca_base_url,
             frontend_base_url,
             discord_logs_webhook_url,
             discord_ac_logs_webhook_url,
