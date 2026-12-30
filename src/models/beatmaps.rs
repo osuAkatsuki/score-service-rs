@@ -117,7 +117,8 @@ impl From<AkatsukiBeatmap> for Beatmap {
 #[derive(Debug, Copy, Clone, PartialEq, Eq)]
 pub enum ModsRanking {
     Ranked,
-    /// The pass is kept, but it never counts for leaderboards, performance or achievements.
+    /// The pass is kept, but it never counts for leaderboards, performance or achievements. It
+    /// still counts as activity, see [`Beatmap::counts_for_activity`].
     Unranked,
     Refused,
 }
@@ -134,6 +135,11 @@ impl Beatmap {
     ];
     const RANKED_STATUSES: &'static [RankedStatus] =
         &[RankedStatus::Ranked, RankedStatus::Approved];
+    const ACTIVITY_STATUSES: &'static [RankedStatus] = &[
+        RankedStatus::Ranked,
+        RankedStatus::Approved,
+        RankedStatus::Loved,
+    ];
 
     pub fn can_submit(&self) -> bool {
         self.status != RankedStatus::NotSubmitted && self.status != RankedStatus::UpdateAvailable
@@ -147,10 +153,23 @@ impl Beatmap {
         Self::RANKED_STATUSES.contains(&self.status)
     }
 
+    /// Whether a pass on this beatmap keeps its player on the global and country leaderboards,
+    /// also when it gains no pp.
+    pub fn counts_for_activity(&self) -> bool {
+        Self::ACTIVITY_STATUSES.contains(&self.status)
+    }
+
     /// The key count whose leaderboard the plays on this beatmap count towards.
     pub fn ranked_key_count(&self) -> Option<u8> {
         self.key_count
             .filter(|key_count| self.is_ranked() && RANKED_KEY_COUNTS.contains(key_count))
+    }
+
+    /// The key count whose leaderboard a pass on this beatmap keeps its player on, also when it
+    /// gains no pp.
+    pub fn activity_key_count(&self) -> Option<u8> {
+        self.key_count
+            .filter(|key_count| self.counts_for_activity() && RANKED_KEY_COUNTS.contains(key_count))
     }
 
     pub fn object_count(&self) -> i32 {
@@ -322,6 +341,56 @@ mod tests {
             assert_eq!(ranked_key_count(None, status), None);
         }
         assert_eq!(ranked_key_count(Some(4), RankedStatus::Loved), None);
+    }
+
+    #[test]
+    fn passes_on_ranked_approved_and_loved_beatmaps_count_for_activity() {
+        for (status, expected) in [
+            (RankedStatus::Ranked, true),
+            (RankedStatus::Approved, true),
+            (RankedStatus::Loved, true),
+            (RankedStatus::Qualified, false),
+            (RankedStatus::Pending, false),
+            (RankedStatus::UpdateAvailable, false),
+            (RankedStatus::NotSubmitted, false),
+        ] {
+            let map = Beatmap {
+                status,
+                ..converted_map()
+            };
+            assert_eq!(map.counts_for_activity(), expected, "{status:?}");
+        }
+    }
+
+    #[test]
+    fn passes_keep_players_on_4k_and_7k_on_ranked_approved_and_loved_mania_beatmaps() {
+        let activity_key_count = |key_count, status| {
+            Beatmap {
+                key_count,
+                status,
+                ..converted_map()
+            }
+            .activity_key_count()
+        };
+        for status in [
+            RankedStatus::Ranked,
+            RankedStatus::Approved,
+            RankedStatus::Loved,
+        ] {
+            assert_eq!(activity_key_count(Some(4), status), Some(4), "{status:?}");
+            assert_eq!(activity_key_count(Some(7), status), Some(7), "{status:?}");
+            assert_eq!(activity_key_count(Some(5), status), None, "{status:?}");
+            assert_eq!(activity_key_count(None, status), None, "{status:?}");
+        }
+        for status in [
+            RankedStatus::Qualified,
+            RankedStatus::Pending,
+            RankedStatus::UpdateAvailable,
+            RankedStatus::NotSubmitted,
+        ] {
+            assert_eq!(activity_key_count(Some(4), status), None, "{status:?}");
+            assert_eq!(activity_key_count(Some(7), status), None, "{status:?}");
+        }
     }
 
     #[test]

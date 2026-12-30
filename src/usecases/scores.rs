@@ -13,7 +13,7 @@ use crate::entities::scores::{
 };
 use crate::entities::stats::{Stats, UpdateStats};
 use crate::models::achievements::Achievement;
-use crate::models::beatmaps::{ModsRanking, RankedStatus};
+use crate::models::beatmaps::{Beatmap, ModsRanking, RankedStatus};
 use crate::models::osu::leaderboards::{
     FetchLeaderboardArgs, LeaderboardType, UserLeaderboardScoresView, UserLeaderboardView,
 };
@@ -483,6 +483,9 @@ pub async fn submit(
         .await?;
         // The client submits the replay only once, so it is stored even though the score is worth nothing yet
         store_replay_and_publish(&ctx, args, score.score_id, user.user_id, modded_gamemode);
+        if user.privileges.is_publicly_visible() {
+            count_pass_as_activity(&ctx, user.user_id, &beatmap, &mut update_stats);
+        }
         stats::update(&ctx, user.user_id, modded_gamemode, &update_stats).await?;
 
         // Restricted users do not earn any dans
@@ -604,6 +607,10 @@ pub async fn submit(
         restricted = true;
     }
 
+    if !restricted {
+        count_pass_as_activity(&ctx, user.user_id, &beatmap, &mut update_stats);
+    }
+
     // Restricted users do not earn any dans
     let pending_dan = (!restricted).then(|| dans::award(&ctx, &score));
 
@@ -647,7 +654,6 @@ pub async fn submit(
 
             // The stats of restricted users stay up to date, they are just not ranked
             if old_stats.pp != new_pp && !restricted {
-                update_stats.update_latest_pp_awarded();
                 new_rank =
                     stats::update_rank(&ctx, user.user_id, modded_gamemode, &user.country, new_pp)
                         .await?;
@@ -759,6 +765,33 @@ pub async fn submit(
         beatmap_ranking: beatmap_ranking_chart,
         overall_ranking: overall_ranking_chart,
     })))
+}
+
+/// Keeps the player on the leaderboards of the mode and of the beatmap's key count, also when the
+/// pass gains no pp
+fn count_pass_as_activity(
+    ctx: &RequestContext,
+    user_id: i64,
+    beatmap: &Beatmap,
+    update_stats: &mut UpdateStats,
+) {
+    if !beatmap.counts_for_activity() {
+        return;
+    }
+    update_stats.update_latest_pp_awarded();
+    if let Some(key_count) = beatmap.activity_key_count() {
+        let task_ctx = ctx.clone();
+        ctx.spawn(async move {
+            if let Err(e) =
+                stats::update_mania_key_latest_pp_awarded(&task_ctx, user_id, key_count).await
+            {
+                error!(
+                    user_id,
+                    key_count, "Failed to update the mania key activity: {e:?}"
+                );
+            }
+        });
+    }
 }
 
 /// Stores the replay of a passed score and tells the other services about the submission.
