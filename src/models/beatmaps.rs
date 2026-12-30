@@ -134,6 +134,11 @@ impl Beatmap {
     ];
     const RANKED_STATUSES: &'static [RankedStatus] =
         &[RankedStatus::Ranked, RankedStatus::Approved];
+    const ACTIVITY_STATUSES: &'static [RankedStatus] = &[
+        RankedStatus::Ranked,
+        RankedStatus::Approved,
+        RankedStatus::Loved,
+    ];
 
     pub fn can_submit(&self) -> bool {
         self.status != RankedStatus::NotSubmitted && self.status != RankedStatus::UpdateAvailable
@@ -145,6 +150,12 @@ impl Beatmap {
 
     pub fn is_ranked(&self) -> bool {
         Self::RANKED_STATUSES.contains(&self.status)
+    }
+
+    /// Whether a pass on this beatmap keeps its player on the global and country leaderboards,
+    /// also when it gains no pp
+    pub fn counts_for_activity(&self) -> bool {
+        Self::ACTIVITY_STATUSES.contains(&self.status)
     }
 
     /// The key count whose leaderboard the plays on this beatmap count towards.
@@ -322,6 +333,25 @@ mod tests {
             assert_eq!(ranked_key_count(None, status), None);
         }
         assert_eq!(ranked_key_count(Some(4), RankedStatus::Loved), None);
+    }
+
+    #[test]
+    fn passes_on_ranked_approved_and_loved_beatmaps_count_for_activity() {
+        for (status, expected) in [
+            (RankedStatus::Ranked, true),
+            (RankedStatus::Approved, true),
+            (RankedStatus::Loved, true),
+            (RankedStatus::Qualified, false),
+            (RankedStatus::Pending, false),
+            (RankedStatus::UpdateAvailable, false),
+            (RankedStatus::NotSubmitted, false),
+        ] {
+            let map = Beatmap {
+                status,
+                ..converted_map()
+            };
+            assert_eq!(map.counts_for_activity(), expected, "{status:?}");
+        }
     }
 
     #[test]

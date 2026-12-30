@@ -483,6 +483,9 @@ pub async fn submit(
         .await?;
         // The client submits the replay only once, so it is stored even though the score is worth nothing yet
         store_replay_and_publish(&ctx, args, score.score_id, user.user_id, modded_gamemode);
+        if beatmap.counts_for_activity() && user.privileges.is_publicly_visible() {
+            update_stats.update_latest_pp_awarded();
+        }
         stats::update(&ctx, user.user_id, modded_gamemode, &update_stats).await?;
 
         // Restricted users do not earn any dans
@@ -604,6 +607,11 @@ pub async fn submit(
         restricted = true;
     }
 
+    // The pass keeps the player on the leaderboards, also when it gains no pp
+    if beatmap.counts_for_activity() && !restricted {
+        update_stats.update_latest_pp_awarded();
+    }
+
     // Restricted users do not earn any dans
     let pending_dan = (!restricted).then(|| dans::award(&ctx, &score));
 
@@ -647,7 +655,6 @@ pub async fn submit(
 
             // The stats of restricted users stay up to date, they are just not ranked
             if old_stats.pp != new_pp && !restricted {
-                update_stats.update_latest_pp_awarded();
                 new_rank =
                     stats::update_rank(&ctx, user.user_id, modded_gamemode, &user.country, new_pp)
                         .await?;
