@@ -94,6 +94,16 @@ pub async fn update_mania_key_stats(
     Ok(())
 }
 
+/// Only moves the time of users who already have stats for this key count
+pub async fn update_mania_key_latest_pp_awarded(
+    ctx: &RequestContext,
+    user_id: i64,
+    key_count: u8,
+) -> ServiceResult<()> {
+    stats::update_mania_key_latest_pp_awarded(ctx, user_id, key_count).await?;
+    Ok(())
+}
+
 /// Weighs the performance and accuracy of scores that are sorted by their performance.
 /// Every score is worth 5% less than the one before it.
 fn weigh_top_plays(top_plays: &[(f64, f64)]) -> (f64, f64) {

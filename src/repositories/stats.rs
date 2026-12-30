@@ -156,6 +156,23 @@ pub async fn save_mania_key_stats(
     Ok(())
 }
 
+/// Only moves the time of users who already have stats for this key count
+pub async fn update_mania_key_latest_pp_awarded(
+    ctx: &RequestContext,
+    user_id: i64,
+    key_count: u8,
+) -> sqlx::Result<()> {
+    const QUERY: &str = r#"
+    UPDATE user_mania_key_stats SET latest_pp_awarded = UNIX_TIMESTAMP()
+    WHERE user_id = ? AND key_count = ?"#;
+    sqlx::query(QUERY)
+        .bind(user_id)
+        .bind(key_count)
+        .execute(&ctx.db)
+        .await?;
+    Ok(())
+}
+
 pub async fn increment_replays_watched(
     ctx: &RequestContext,
     user_id: i64,
