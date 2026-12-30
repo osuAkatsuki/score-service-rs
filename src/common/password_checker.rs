@@ -4,7 +4,7 @@ use sha2::Sha256;
 use std::time::Duration;
 
 /// Counted from the check, however often the password is used in the meantime.
-const REMEMBERED_FOR: Duration = Duration::from_mins(15);
+const REMEMBERED_FOR: Duration = Duration::from_hours(6);
 const MAX_PLAYERS: u64 = 10_000;
 
 type Fingerprint = [u8; 32];
