@@ -101,6 +101,23 @@ pub struct LeaderboardScore {
     pub created_at: DateTime<Utc>,
 }
 
+pub struct Leaderboard {
+    /// The best ones, best first
+    pub scores: Vec<LeaderboardScore>,
+    /// The user's own, which can be further down than `scores` go
+    pub personal_best: Option<LeaderboardScore>,
+    /// How many there are, including those that `scores` leaves out
+    pub total_scores: i64,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct LeaderboardPlace {
+    pub score_id: i64,
+    pub score_rank: i64,
+    /// How many places the leaderboard has
+    pub total: i64,
+}
+
 pub enum ScoreRankingMetric {
     Performance(f32),
     Score(i64),
@@ -260,31 +277,29 @@ impl sqlx::FromRow<'_, sqlx::mysql::MySqlRow> for Score {
     }
 }
 
-impl sqlx::FromRow<'_, sqlx::mysql::MySqlRow> for LeaderboardScore {
-    fn from_row(row: &sqlx::mysql::MySqlRow) -> Result<Self, Error> {
-        let raw_score = RawLeaderboardScore::from_row(row)?;
-        let mods = Mods::from_bits_retain(raw_score.mods as _);
-        Ok(LeaderboardScore {
-            mods,
-            rank: raw_score.score_rank,
-            username: raw_score.username,
-            clan_tag: raw_score.clan_tag,
-            score_id: raw_score.score_id,
-            user_id: raw_score.user_id,
-            score: raw_score.score,
-            max_combo: raw_score.max_combo,
-            perfect_combo: raw_score.full_combo,
+impl UnrankedLeaderboardScore {
+    pub fn at_rank(self, rank: i64) -> LeaderboardScore {
+        LeaderboardScore {
+            mods: Mods::from_bits_retain(self.mods as _),
+            rank,
+            username: self.username,
+            clan_tag: self.clan_tag,
+            score_id: self.score_id,
+            user_id: self.user_id,
+            score: self.score,
+            max_combo: self.max_combo,
+            perfect_combo: self.full_combo,
             accuracy: Accuracy {
-                count_300: raw_score.count_300 as _,
-                count_100: raw_score.count_100 as _,
-                count_50: raw_score.count_50 as _,
-                count_geki: raw_score.count_geki as _,
-                count_katu: raw_score.count_katu as _,
-                count_miss: raw_score.count_miss as _,
+                count_300: self.count_300 as _,
+                count_100: self.count_100 as _,
+                count_50: self.count_50 as _,
+                count_geki: self.count_geki as _,
+                count_katu: self.count_katu as _,
+                count_miss: self.count_miss as _,
             },
-            performance: raw_score.pp,
-            created_at: DateTime::from_timestamp(raw_score.time as _, 0).unwrap_or_default(),
-        })
+            performance: self.pp,
+            created_at: DateTime::from_timestamp(self.time as _, 0).unwrap_or_default(),
+        }
     }
 }
 
@@ -317,9 +332,9 @@ struct RawScore {
     pub checksum: Option<String>,
 }
 
+/// A score on a leaderboard as the database has it, without its position there
 #[derive(sqlx::FromRow)]
-struct RawLeaderboardScore {
-    pub score_rank: i64,
+pub struct UnrankedLeaderboardScore {
     pub username: String,
     pub clan_tag: Option<String>,
     pub score_id: i64,

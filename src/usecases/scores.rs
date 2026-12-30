@@ -41,6 +41,9 @@ pub async fn fetch_total_count(ctx: &RequestContext) -> ServiceResult<i64> {
 }
 
 const CURRENT_LBS_VERSION: i32 = 4;
+/// The most scores that players can choose to see. The website's settings have the same limit.
+const MAX_LEADERBOARD_SIZE: i32 = 1000;
+
 pub async fn fetch_leaderboard_view(
     ctx: &RequestContext,
     args: FetchLeaderboardArgs,
@@ -99,8 +102,9 @@ pub async fn fetch_leaderboard_view(
         .is_donor()
         .then_some(user.leaderboard_size)
         .flatten()
+        .map(|size| size.clamp(1, MAX_LEADERBOARD_SIZE))
         .unwrap_or_else(|| AppSettings::get().leaderboard_size);
-    let leaderboard_scores = scores::fetch_leaderboard_view(
+    let leaderboard = scores::fetch_leaderboard(
         ctx,
         user.user_id,
         &beatmap.beatmap_md5,
@@ -111,50 +115,13 @@ pub async fn fetch_leaderboard_view(
     )
     .await?;
 
-    // Fewer scores than requested means there is nothing left that has not been fetched already
-    let is_complete = leaderboard_scores.len() < leaderboard_size as usize;
-    let personal_best = leaderboard_scores
-        .iter()
-        .find(|score| score.user_id == user.user_id)
-        .cloned();
-
-    let personal_best = match personal_best {
-        None if !is_complete => {
-            scores::fetch_leaderboard_personal_best(
-                ctx,
-                user.user_id,
-                &beatmap.beatmap_md5,
-                modded_gamemode,
-                display_pp_as_score,
-                &filter,
-            )
-            .await?
-        }
-        personal_best => personal_best,
-    };
-
-    let total_scores = match is_complete {
-        true => leaderboard_scores.len() as _,
-        false => {
-            scores::fetch_leaderboard_scores_count(
-                ctx,
-                user.user_id,
-                &beatmap.beatmap_md5,
-                modded_gamemode,
-                display_pp_as_score,
-                &filter,
-            )
-            .await?
-        }
-    };
-
     Ok(UserLeaderboardView::ScoresView(UserLeaderboardScoresView {
         beatmap,
-        total_scores,
-        personal_best,
+        total_scores: leaderboard.total_scores,
+        personal_best: leaderboard.personal_best,
         display_pp_as_score,
         user_id: user.user_id,
-        scores: leaderboard_scores,
+        scores: leaderboard.scores,
     }))
 }
 
