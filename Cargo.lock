@@ -3107,6 +3107,7 @@ dependencies = [
  "chrono",
  "deadpool",
  "dotenv",
+ "futures-util",
  "hmac",
  "lapin",
  "md5",

@@ -1,13 +1,16 @@
 use crate::api::context::RequestContext;
 use crate::entities::mode::{GamemodeMod, ModdedGamemode};
 use crate::entities::scores::{
-    CreateScoreArgs, LeaderboardFilter, LeaderboardScore, Score, ScoreRankingMetric,
+    CreateScoreArgs, Leaderboard, LeaderboardFilter, LeaderboardPlace, LeaderboardScore, Score,
+    ScoreRankingMetric, UnrankedLeaderboardScore,
 };
 use crate::repositories::touch_detections;
 use crate::settings::AppSettings;
 use chrono::Utc;
+use futures_util::future::try_join_all;
 use sqlx::Arguments;
 use sqlx::mysql::MySqlArguments;
+use std::collections::HashMap;
 
 pub async fn create(ctx: &RequestContext, args: CreateScoreArgs<'_>) -> sqlx::Result<Score> {
     let CreateScoreArgs {
@@ -81,7 +84,8 @@ pub async fn create(ctx: &RequestContext, args: CreateScoreArgs<'_>) -> sqlx::Re
     })
 }
 
-/// Builds the part all beatmap leaderboard queries have in common:
+/// Builds the query for the places on a beatmap's leaderboard, best first: the top `?` ones, and the
+/// one of user `?`. Each also has how many places there are.
 /// `user_bests` numbers the matching scores of every user starting with their best one,
 /// `leaderboard` ranks those best scores against each other.
 /// Restricted users only ever show up on their own leaderboards.
@@ -93,7 +97,6 @@ fn leaderboard_query(
     mode: ModdedGamemode,
     display_pp_as_score: bool,
     filter: &LeaderboardFilter<'_>,
-    select: &str,
 ) -> String {
     let sort_column = match display_pp_as_score {
         true => "pp",
@@ -111,61 +114,18 @@ fn leaderboard_query(
         AND (users.privileges & 1 = 1 OR users.id = ?)
         {}
     ), leaderboard AS (
-        SELECT score_id, user_id, CAST(ROW_NUMBER() OVER (ORDER BY {sort_column} DESC, time ASC) AS SIGNED) AS score_rank
+        SELECT score_id, user_id, CAST(ROW_NUMBER() OVER (ORDER BY {sort_column} DESC, time ASC) AS SIGNED) AS score_rank,
+        COUNT(*) OVER () AS total
         FROM user_bests
         WHERE user_score_rank = 1
     )
-    {select}"#,
+    SELECT score_id, user_id, score_rank, total FROM leaderboard
+    WHERE score_rank <= ? OR user_id = ?
+    ORDER BY score_rank"#,
         mode.scores_table(),
         filter.status_query_part(),
         filter.query_part(),
     )
-}
-
-/// Builds the query for the top of a leaderboard: the whole scores of its best `LIMIT ?`
-/// entries, best first. Only those scores' rows are read.
-fn leaderboard_view_query(
-    mode: ModdedGamemode,
-    display_pp_as_score: bool,
-    filter: &LeaderboardFilter<'_>,
-) -> String {
-    let select = format!(
-        r#"SELECT entries.score_rank AS score_rank, users.username AS username, c.tag AS clan_tag,
-        s.id AS score_id, s.userid AS user_id, s.score AS score, s.max_combo AS max_combo,
-        s.full_combo AS full_combo, s.mods AS mods, s.`300_count` AS `300_count`,
-        s.`100_count` AS `100_count`, s.`50_count` AS `50_count`, s.gekis_count AS gekis_count,
-        s.katus_count AS katus_count, s.misses_count AS misses_count, s.time AS time, s.pp AS pp
-        FROM (SELECT score_id, score_rank FROM leaderboard ORDER BY score_rank LIMIT ?) entries
-        INNER JOIN {} s ON s.id = entries.score_id
-        INNER JOIN users ON users.id = s.userid
-        LEFT JOIN clans c ON c.id = users.clan_id
-        ORDER BY entries.score_rank"#,
-        mode.scores_table(),
-    );
-    leaderboard_query(mode, display_pp_as_score, filter, &select)
-}
-
-/// Builds the query for a user's personal best on a leaderboard: their whole score, ranked
-/// among everyone else's. Only that score's row is read.
-fn leaderboard_personal_best_query(
-    mode: ModdedGamemode,
-    display_pp_as_score: bool,
-    filter: &LeaderboardFilter<'_>,
-) -> String {
-    let select = format!(
-        r#"SELECT entries.score_rank AS score_rank, users.username AS username, c.tag AS clan_tag,
-        s.id AS score_id, s.userid AS user_id, s.score AS score, s.max_combo AS max_combo,
-        s.full_combo AS full_combo, s.mods AS mods, s.`300_count` AS `300_count`,
-        s.`100_count` AS `100_count`, s.`50_count` AS `50_count`, s.gekis_count AS gekis_count,
-        s.katus_count AS katus_count, s.misses_count AS misses_count, s.time AS time, s.pp AS pp
-        FROM (SELECT score_id, score_rank FROM leaderboard WHERE user_id = ?) entries
-        INNER JOIN {} s ON s.id = entries.score_id
-        INNER JOIN users ON users.id = s.userid
-        LEFT JOIN clans c ON c.id = users.clan_id
-        ORDER BY entries.score_rank"#,
-        mode.scores_table(),
-    );
-    leaderboard_query(mode, display_pp_as_score, filter, &select)
 }
 
 fn leaderboard_arguments(
@@ -198,7 +158,8 @@ fn leaderboard_arguments(
     Ok(args)
 }
 
-pub async fn fetch_leaderboard_view(
+/// Fetches the best `leaderboard_size` scores on a beatmap, and the user's own even if it isn't among them.
+pub async fn fetch_leaderboard(
     ctx: &RequestContext,
     user_id: i64,
     beatmap_md5: &str,
@@ -206,48 +167,74 @@ pub async fn fetch_leaderboard_view(
     display_pp_as_score: bool,
     filter: &LeaderboardFilter<'_>,
     leaderboard_size: i32,
-) -> sqlx::Result<Vec<LeaderboardScore>> {
-    let query = leaderboard_view_query(mode, display_pp_as_score, filter);
+) -> sqlx::Result<Leaderboard> {
+    let query = leaderboard_query(mode, display_pp_as_score, filter);
     let mut args = leaderboard_arguments(user_id, beatmap_md5, mode, filter)?;
     args.add(leaderboard_size).map_err(sqlx::Error::Encode)?;
-    sqlx::query_as_with(&query, args).fetch_all(&ctx.db).await
-}
-
-/// Fetches the score of the user on a leaderboard, ranked among everyone else on it.
-pub async fn fetch_leaderboard_personal_best(
-    ctx: &RequestContext,
-    user_id: i64,
-    beatmap_md5: &str,
-    mode: ModdedGamemode,
-    display_pp_as_score: bool,
-    filter: &LeaderboardFilter<'_>,
-) -> sqlx::Result<Option<LeaderboardScore>> {
-    let query = leaderboard_personal_best_query(mode, display_pp_as_score, filter);
-    let mut args = leaderboard_arguments(user_id, beatmap_md5, mode, filter)?;
     args.add(user_id).map_err(sqlx::Error::Encode)?;
-    sqlx::query_as_with(&query, args)
-        .fetch_optional(&ctx.db)
-        .await
+    let places: Vec<LeaderboardPlace> =
+        sqlx::query_as_with(&query, args).fetch_all(&ctx.db).await?;
+
+    let mut scores = fetch_scores_at(ctx, mode, &places).await?;
+    let personal_best = scores.iter().find(|s| s.user_id == user_id).cloned();
+    scores.retain(|score| score.rank <= leaderboard_size as i64);
+    Ok(Leaderboard {
+        total_scores: places.first().map_or(0, |place| place.total),
+        personal_best,
+        scores,
+    })
 }
 
-pub async fn fetch_leaderboard_scores_count(
+/// How many queries read the scores of a leaderboard at the same time
+const LEADERBOARD_READERS: usize = 4;
+/// Fewer scores than this aren't worth another query
+const MIN_SCORES_PER_READER: usize = 10;
+
+/// Fetches the whole scores at these places, in the same order. Their rows are far apart and often
+/// not in memory, so that reading them one after another takes most of a leaderboard's time.
+async fn fetch_scores_at(
     ctx: &RequestContext,
-    user_id: i64,
-    beatmap_md5: &str,
     mode: ModdedGamemode,
-    display_pp_as_score: bool,
-    filter: &LeaderboardFilter<'_>,
-) -> sqlx::Result<i64> {
-    let query = leaderboard_query(
-        mode,
-        display_pp_as_score,
-        filter,
-        "SELECT COUNT(*) FROM leaderboard",
-    );
-    let args = leaderboard_arguments(user_id, beatmap_md5, mode, filter)?;
-    sqlx::query_scalar_with(&query, args)
-        .fetch_one(&ctx.db)
-        .await
+    places: &[LeaderboardPlace],
+) -> sqlx::Result<Vec<LeaderboardScore>> {
+    let scores_per_reader = places
+        .len()
+        .div_ceil(LEADERBOARD_READERS)
+        .max(MIN_SCORES_PER_READER);
+    let readers = places.chunks(scores_per_reader).map(async |places| {
+        let query = format!(
+            r#"SELECT users.username AS username, c.tag AS clan_tag,
+            s.id AS score_id, s.userid AS user_id, s.score AS score, s.max_combo AS max_combo,
+            s.full_combo AS full_combo, s.mods AS mods, s.`300_count` AS `300_count`,
+            s.`100_count` AS `100_count`, s.`50_count` AS `50_count`, s.gekis_count AS gekis_count,
+            s.katus_count AS katus_count, s.misses_count AS misses_count, s.time AS time, s.pp AS pp
+            FROM {} s
+            INNER JOIN users ON users.id = s.userid
+            LEFT JOIN clans c ON c.id = users.clan_id
+            WHERE s.id IN (?{})"#,
+            mode.scores_table(),
+            ", ?".repeat(places.len() - 1),
+        );
+        let mut args = MySqlArguments::default();
+        for place in places {
+            args.add(place.score_id).map_err(sqlx::Error::Encode)?;
+        }
+        sqlx::query_as_with::<_, UnrankedLeaderboardScore, _>(&query, args)
+            // Leaderboards have all kinds of sizes, and MySQL would keep a statement for each
+            .persistent(false)
+            .fetch_all(&ctx.db)
+            .await
+    });
+    let mut scores: HashMap<i64, UnrankedLeaderboardScore> = try_join_all(readers)
+        .await?
+        .into_iter()
+        .flatten()
+        .map(|score| (score.score_id, score))
+        .collect();
+    Ok(places
+        .iter()
+        .filter_map(|place| Some(scores.remove(&place.score_id)?.at_rank(place.score_rank)))
+        .collect())
 }
 
 pub async fn find_rank(
