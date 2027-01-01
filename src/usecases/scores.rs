@@ -587,33 +587,42 @@ pub async fn submit(
         _ => ScoreRankingMetric::Performance(score.performance),
     };
 
-    let mut new_rank = None;
-    let old_rank = stats::fetch_global_rank(&ctx, user.user_id, modded_gamemode).await?;
-    let pb_rank = match &personal_best {
-        Some(pb) => Some(
-            scores::find_rank(
-                &ctx,
-                user.user_id,
-                &beatmap.beatmap_md5,
-                modded_gamemode,
-                ranking_metric(pb),
-            )
-            .await?,
-        ),
-        None => None,
+    let rank_on_beatmap = async |ranked_score: &Score| {
+        scores::find_rank(
+            &ctx,
+            user.user_id,
+            &beatmap.beatmap_md5,
+            modded_gamemode,
+            ranking_metric(ranked_score),
+        )
+        .await
+        .map_err(AppError::from)
     };
-    let score_rank = scores::find_rank(
-        &ctx,
-        user.user_id,
-        &beatmap.beatmap_md5,
-        modded_gamemode,
-        ranking_metric(&score),
-    )
-    .await?;
+    let changes_weighted_stats = status == ScoreStatus::Best && is_ranked;
+
+    // The player waits for all of these, and none needs another one's answer
+    let (old_rank, pb_rank, score_rank, weighted_stats) = tokio::try_join!(
+        stats::fetch_global_rank(&ctx, user.user_id, modded_gamemode),
+        async {
+            match &personal_best {
+                Some(pb) => rank_on_beatmap(pb).await.map(Some),
+                None => Ok(None),
+            }
+        },
+        rank_on_beatmap(&score),
+        async {
+            match changes_weighted_stats {
+                true => stats::recalculate_weighted(&ctx, user.user_id, modded_gamemode, None)
+                    .await
+                    .map(Some),
+                false => Ok(None),
+            }
+        },
+    )?;
+
+    let mut new_rank = None;
     if status == ScoreStatus::Best {
-        if is_ranked {
-            let (new_pp, new_avg_acc) =
-                stats::recalculate_weighted(&ctx, user.user_id, modded_gamemode, None).await?;
+        if let Some((new_pp, new_avg_acc)) = weighted_stats {
             update_stats.update_avg_accuracy(new_avg_acc);
             if old_stats.pp != new_pp {
                 update_stats.update_pp(new_pp);
