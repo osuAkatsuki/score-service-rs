@@ -61,7 +61,10 @@ pub async fn recalculate_weighted(
     mode: ModdedGamemode,
     key_count: Option<u8>,
 ) -> ServiceResult<(u32, f64)> {
-    let top_plays = scores::fetch_user_top_plays(ctx, user_id, mode, key_count).await?;
+    let (top_plays, bonus_pp) = tokio::try_join!(
+        async { Ok(scores::fetch_user_top_plays(ctx, user_id, mode, key_count).await?) },
+        calculate_bonus_pp(ctx, user_id, mode, key_count),
+    )?;
     if top_plays.is_empty() {
         return Ok((0, 100.0));
     }
@@ -77,7 +80,6 @@ pub async fn recalculate_weighted(
         .collect();
     let (weighted_pp, weighted_acc) = weigh_top_plays(&top_plays);
 
-    let bonus_pp = calculate_bonus_pp(ctx, user_id, mode, key_count).await?;
     let total_pp = (weighted_pp + bonus_pp).round() as u32;
     Ok((total_pp, weighted_acc))
 }
