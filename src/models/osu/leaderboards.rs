@@ -1,4 +1,4 @@
-use crate::common::osu::deserialize_bool;
+use crate::common::osu::{deserialize_bool, without_separators};
 use crate::entities::mode::Gamemode;
 use crate::entities::mods::Mods;
 use crate::entities::scores::LeaderboardScore;
@@ -33,7 +33,10 @@ fn format_beatmap(beatmap: &Beatmap, total_scores: i64) -> String {
     // The trailing fields are whether the song is by a featured artist and the audio offset
     format!(
         "{}|false|{}|{}|{total_scores}|0|\n0\n{}\n{rating:.1}",
-        beatmap.status as i8, beatmap.beatmap_id, beatmap.beatmap_set_id, beatmap.song_name,
+        beatmap.status as i8,
+        beatmap.beatmap_id,
+        beatmap.beatmap_set_id,
+        without_separators(&beatmap.song_name),
     )
 }
 
@@ -239,6 +242,17 @@ mod tests {
         assert_eq!(
             view.osu_format(),
             "2|false|75|1|0|0|\n0\nKenji Ninuma - DISCO PRINCE [Normal]\n10.0"
+        );
+    }
+
+    #[test]
+    fn song_names_cannot_add_fields_or_lines() {
+        let mut beatmap = beatmap(0.0);
+        beatmap.song_name = "Foo|Bar - \"What?\" [A\nB]".to_owned();
+        let view = UserLeaderboardView::Beatmap(beatmap);
+        assert_eq!(
+            view.osu_format(),
+            "2|false|75|1|0|0|\n0\nFooBar - \"What?\" [AB]\n10.0"
         );
     }
 

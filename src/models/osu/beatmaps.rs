@@ -1,6 +1,6 @@
 // osu!direct + score sub + leaderboard beatmap models and formats
 use crate::adapters::beatmaps_service::{CheesegullBeatmap, CheesegullBeatmapset};
-use crate::common::osu::format_bool;
+use crate::common::osu::{format_bool, without_separators};
 use axum::response::{IntoResponse, Response};
 use serde::Deserialize;
 
@@ -107,7 +107,7 @@ impl DirectBeatmap {
         format!(
             "[{:.2}⭐] {} {{cs: {:?} / od: {:?} / ar: {:?} / hp: {:?}}}@{}",
             self.difficulty_rating,
-            self.difficulty_name,
+            without_separators(&self.difficulty_name),
             self.cs,
             self.od,
             self.ar,
@@ -129,8 +129,8 @@ impl DirectBeatmapset {
         format!(
             "{0}.osz|{1}|{2}|{3}|{4}|10.0|{5}|{0}|0|{has_video}|0|0|0{beatmaps_fmt}",
             self.beatmapset_id,
-            self.artist,
-            self.title,
+            without_separators(&self.artist),
+            without_separators(&self.title),
             self.creator,
             self.ranked_status,
             self.last_update,
@@ -242,6 +242,18 @@ mod tests {
         assert_eq!(
             beatmapset.osu_card_format(),
             "1.osz|Kenji Ninuma|DISCO PRINCE|peppy|1|10.0|2014-05-18T15:41:48|1|0|0|0|0|0"
+        );
+    }
+
+    #[test]
+    fn names_cannot_add_fields_or_lines() {
+        let mut beatmapset = beatmapset(vec![beatmap("A|B\n?", 2.5)]);
+        beatmapset.artist = "Foo|Bar".to_owned();
+        beatmapset.title = "What is this? | Part 2".to_owned();
+        assert_eq!(
+            beatmapset.osu_format(),
+            "1.osz|FooBar|What is this?  Part 2|peppy|1|10.0|2014-05-18T15:41:48|1|0|True|0|0|0|\
+            [2.50⭐] AB? {cs: 4.0 / od: 8.0 / ar: 9.3 / hp: 6.5}@0"
         );
     }
 

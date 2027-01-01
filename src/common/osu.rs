@@ -35,3 +35,8 @@ pub fn join_lines<T: Display>(items: &[T]) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
+
+/// Leaves out what separates the fields and lines of an answer to the client, which names can contain
+pub fn without_separators(name: &str) -> String {
+    name.replace(['|', '\r', '\n'], "")
+}
